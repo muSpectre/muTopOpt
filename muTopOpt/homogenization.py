@@ -576,6 +576,10 @@ class Homogenization:
         self.cg_divergence_factor = 1e3
         # Number of solves cut short by the safeguard (diagnostic).
         self.cg_stagnation_count = 0
+        # Whether the last solve met its stopping test (or needed no
+        # iteration); False after one counted in cg_stagnation_count.
+        self.last_cg_converged = True
+        self._cg_cap_warned = False
         # When True, print a live per-CG-iteration residual on rank 0 during
         # every solve, so convergence can be watched as it happens (opt-in;
         # verbose over a full optimization). See ``solve_rhs``.
@@ -942,11 +946,14 @@ class Homogenization:
         state-solve residual and reports the remaining error, and the
         trust-region model only needs a bounded Hessian-vector product. The
         number of such solves is counted in :attr:`cg_stagnation_count`, the
-        iterations of the last solve in :attr:`last_cg_iters`.
+        iterations of the last solve in :attr:`last_cg_iters`, and
+        :attr:`last_cg_converged` is False after one.
 
-        With ``cg_stop="energy"`` there are no such safeguards: the
-        iteration cap alone is tolerated (and counted), with the iterate CG
-        reached, and a breakdown raises.
+        With ``cg_stop="energy"`` there are no such safeguards: no
+        stagnation or divergence test, no check of a warm start and no
+        recomputed residual. The iteration cap alone is tolerated, with the
+        iterate CG reached: counted and flagged in the same way, with a
+        warning the first time. A breakdown raises.
 
         Raises
         ------
@@ -984,6 +991,7 @@ class Homogenization:
             if residual is not None:
                 residual.s[...] = b.s
             self.last_cg_iters = 0
+            self.last_cg_converged = True
             if verbose:
                 print(f"    cg-iter    0  {tag}skipped (negligible rhs, x=0)",
                       flush=True)
@@ -1108,6 +1116,7 @@ class Homogenization:
             # model only needs a bounded Hessian-vector product -- whereas a
             # raised ConvergenceError kills the run.
             if not guard["saved"]:
+                self.last_cg_converged = False
                 raise  # NaN before the first callback; nothing to salvage
             muGrid.linalg.copy(self._x_best, x)
             # True (non-recursive) residual of the returned iterate; the best
@@ -1128,6 +1137,7 @@ class Homogenization:
                 residual.s[...] = self._Ku.s
             self.last_cg_iters = counter["n"]
             self.cg_stagnation_count += 1
+            self.last_cg_converged = False
             if verbose:
                 why = ("stagnated" if isinstance(err, _CGStagnation)
                        else str(err))
@@ -1142,6 +1152,7 @@ class Homogenization:
             self._hessp(x, self._Ku)
             residual.s[...] = b.s - self._Ku.s
         self.last_cg_iters = counter["n"]
+        self.last_cg_converged = True
         return x
 
     def _solve_energy(self, b, x, rtol, maxiter, residual, verbose, tag):
@@ -1150,10 +1161,12 @@ class Homogenization:
         with a negligible right-hand side and a bad warm start.
 
         ``x`` holds the start vector (zero, or the warm start). A solve
-        that reaches the iteration cap keeps the iterate reached and is
-        counted in :attr:`cg_stagnation_count`, as in the residual path: the
-        energy error of a CG iterate never grows, so that iterate is the
-        best one.
+        that reaches the iteration cap keeps the iterate reached, is counted
+        in :attr:`cg_stagnation_count` and clears :attr:`last_cg_converged`,
+        as in the residual path: the energy error of a CG iterate never
+        grows, so that iterate is the best one. Nothing here checks it,
+        though, and nothing ends a solve that has stopped converging before
+        the cap, so the first such solve of this object also warns.
 
         Raises
         ------
@@ -1181,6 +1194,8 @@ class Homogenization:
                       f"(rtol={rtol:.1e})", flush=True)
 
         self.last_cg_iters = 0
+        # until the solve has returned: a breakdown leaves it False
+        self.last_cg_converged = False
         try:
             conjugate_gradients_energy(
                 self.comm, self.fc, b, x, hessp=self._hessp, prec=self._prec,
@@ -1199,9 +1214,22 @@ class Homogenization:
                 x.set_zero()
                 raise
             self.cg_stagnation_count += 1
+            if not self._cg_cap_warned:
+                self._cg_cap_warned = True
+                warnings.warn(
+                    f"{type(self).__name__}: an energy-stopped CG solve "
+                    f"reached the iteration cap ({err}). The iterate reached "
+                    "is used as it is. Further such solves are counted in "
+                    "cg_stagnation_count without a warning; raise cg_maxiter "
+                    "or loosen cg_tol if there are many.",
+                    RuntimeWarning,
+                    stacklevel=4,
+                )
             if verbose:
                 print(f"    cg {tag}{err}; kept the iterate reached",
                       flush=True)
+        else:
+            self.last_cg_converged = True
         if residual is not None:
             # CG's own residual of the returned iterate: one copy instead of
             # one more operator product.

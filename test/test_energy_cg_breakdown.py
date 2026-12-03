@@ -1,7 +1,10 @@
 """
 Tests for what an energy-stopped solve (``cg_stop="energy"``) does when CG
-does not converge: a breakdown raises and leaves no warm start behind.
+does not converge: a breakdown raises, the iteration cap is tolerated but
+visible, and neither leaves a warm start behind.
 """
+import warnings
+
 import numpy as np
 import pytest
 
@@ -100,6 +103,7 @@ def test_breakdown_raises(breakdown):
     with pytest.raises(ConvergenceError):
         h.solve_macro(STRAIN, u)
     assert h.cg_stagnation_count == 0
+    assert not h.last_cg_converged
     # nothing of the broken solve is left to start the next one from
     assert not np.any(h.to_host(u.p))
 
@@ -133,3 +137,68 @@ def test_breakdown_does_not_replace_the_warm_start():
     # and the problem works again once the operator does
     h._hessp = healthy
     assert problem.objective_and_gradient(rho)[0] == pytest.approx(f)
+
+
+def test_iteration_cap_is_tolerated_and_visible():
+    """The cap keeps the iterate, as the residual-stopped solve does, counts
+    the solve, flags it and warns once."""
+    h = make_homogenization()
+    u, residual = h.vector_field("u"), h.vector_field("residual")
+    assert h.last_cg_converged
+    with pytest.warns(RuntimeWarning, match="iteration cap"):
+        h.solve_macro(STRAIN, u, maxiter=3, residual=residual)
+    assert h.last_cg_iters == 3
+    assert h.cg_stagnation_count == 1
+    assert not h.last_cg_converged
+    # the iterate is the one CG reached, with its residual
+    Ku = h.vector_field("Ku")
+    h._hessp(u, Ku)
+    true_residual = h.to_host(h._rhs.p) - h.to_host(Ku.p)
+    assert np.any(h.to_host(u.p))
+    np.testing.assert_allclose(h.to_host(residual.p), true_residual,
+                               atol=1e-9 * np.abs(h.to_host(h._rhs.p)).max())
+    # once per solver, not once per solve
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        h.solve_macro(STRAIN, u, maxiter=3)
+    assert h.cg_stagnation_count == 2
+    # a solve that converges clears the flag
+    h.solve_macro(STRAIN, u)
+    assert h.last_cg_converged
+    assert h.cg_stagnation_count == 2
+
+
+def test_residual_stop_sets_the_flag_only():
+    """The residual-stopped solve reports the same flag and is otherwise as
+    before: no warning at the cap."""
+    h = make_homogenization(cg_stop="residual")
+    u = h.vector_field("u")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        h.solve_macro(STRAIN, u, rtol=1e-10, maxiter=5)
+        assert not h.last_cg_converged
+        assert h.cg_stagnation_count == 1
+        h.solve_macro(STRAIN, u)
+    assert h.last_cg_converged
+
+
+def test_capped_solve_does_not_replace_the_warm_start():
+    """An energy-stopped solve that ran into the cap has not been checked
+    against anything: it is not kept as the next start vector."""
+    h = make_homogenization()
+    problem = make_problem(h)
+    rho = design()
+    problem.objective_and_gradient(rho)
+    kept = {key: np.array(h.to_host(field.s))
+            for key, field in problem.warm_starts._kept.items()}
+    h.cg_maxiter = 2
+    with pytest.warns(RuntimeWarning, match="iteration cap"):
+        problem.objective_and_gradient(np.clip(rho + 0.1, 0, 1))
+    assert h.cg_stagnation_count == 6
+    for key, field in problem.warm_starts._kept.items():
+        np.testing.assert_array_equal(h.to_host(field.s), kept[key])
+    # converged solves are kept again
+    h.cg_maxiter = 1000
+    problem.objective_and_gradient(np.clip(rho + 0.1, 0, 1))
+    for key, field in problem.warm_starts._kept.items():
+        assert not np.array_equal(h.to_host(field.s), kept[key])

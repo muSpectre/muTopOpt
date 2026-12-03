@@ -27,6 +27,8 @@ v1.6.0 (not yet released)
   homogenized stiffness, instead of the residual
 - BUG: An energy-stopped CG that breaks down (NaN, an operator or preconditioner that is not
   positive definite) raises instead of passing on its iterate as solution and as next warm start
+- BUG: An energy-stopped CG that runs into the iteration cap warns once, is flagged as not
+  converged for the caller, and its iterate is no longer kept as the next warm start
 - ENH: Warm starts of the forward and adjoint solves between evaluations, kept on the
   device, in single precision or in host memory
 - ENH: Energy objective that matches the stiffness entries an isotropic target constrains,
