@@ -20,7 +20,7 @@ v1.5.1 (not yet released)
 -------------------------
 
 - PERF: With more than one rank the elasticity solves overlap the halo exchange with
-  the stencil on the planes that do not need it, where muGrid supports it
+  the stencil, where muGrid supports it and every rank holds at least three planes
 
 v1.5.0 (05Nov26)
 ----------------
