@@ -62,6 +62,18 @@ def test_auxetic_target_has_the_requested_poisson_ratio(dim, nu):
     assert -strain[1] / strain[0] == pytest.approx(expected)
 
 
+@pytest.mark.parametrize("dim", [2, 3])
+def test_vanishing_target_energy_is_refused(dim):
+    """The misfit is relative to the target energy: a target without a
+    coupling between the normal strains (Poisson ratio 0) has no energy
+    objective, and says so when the cases are built."""
+    with pytest.raises(ValueError, match="target energy"):
+        energy_load_cases(dim, auxetic_target(dim, E_solid=1.0, nu=0.0))
+    # the stress objective of the same target is fine
+    assert len(target_load_cases(
+        dim, auxetic_target(dim, E_solid=1.0, nu=0.0))) == dim * (dim + 1) // 2
+
+
 def test_misfit_of_a_load_case():
     """Value, derivative and second derivative of the energy misfit against
     finite differences in the stress."""

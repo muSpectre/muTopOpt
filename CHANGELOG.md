@@ -29,6 +29,10 @@ v1.6.0 (not yet released)
   positive definite) raises instead of passing on its iterate as solution and as next warm start
 - BUG: An energy-stopped CG that runs into the iteration cap warns once, is flagged as not
   converged for the caller, and its iterate is no longer kept as the next warm start
+- BUG: The energy objective refuses a target with a vanishing energy (e.g. Poisson ratio 0)
+  with a clear error when the load cases are built, instead of dividing by zero later
+- BUG: The multigrid no longer takes a void with its own Poisson ratio for a multiple of the
+  solid when the moduli are small numbers (below about 1e-4), where its setup then failed
 - ENH: Warm starts of the forward and adjoint solves between evaluations, kept on the
   device, in single precision or in host memory
 - ENH: Energy objective that matches the stiffness entries an isotropic target constrains,

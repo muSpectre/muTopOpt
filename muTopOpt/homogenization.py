@@ -777,8 +777,12 @@ class Homogenization:
                 "stiffness (void_ratio > 0): its smoother divides by the "
                 "diagonal of the stiffness")
 
+        # relative only: with the default absolute tolerance of isclose
+        # (1e-8) any two phases are proportional once these products are
+        # that small, i.e. for moduli below about 1e-4
         proportional = np.isclose(m.lam_void * m.mu_solid,
-                                  m.lam_solid * m.mu_void, rtol=1e-12)
+                                  m.lam_solid * m.mu_void, rtol=1e-12,
+                                  atol=0.0)
         self._mg_scales = self._lam32 = self._mu32 = None
         if proportional:
             # C(ρ) = s(ρ) C_solid: one family, with μ itself as the factor
