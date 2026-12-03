@@ -944,11 +944,17 @@ class Homogenization:
         number of such solves is counted in :attr:`cg_stagnation_count`, the
         iterations of the last solve in :attr:`last_cg_iters`.
 
+        With ``cg_stop="energy"`` there are no such safeguards: the
+        iteration cap alone is tolerated (and counted), with the iterate CG
+        reached, and a breakdown raises.
+
         Raises
         ------
         muGrid.Solvers.ConvergenceError
-            Only if CG breaks down (NaN) before its first iteration, so that
-            no iterate exists to fall back to."""
+            With ``cg_stop="residual"`` only if CG breaks down (NaN) before
+            its first iteration, so that no iterate exists to fall back to;
+            with ``cg_stop="energy"`` for a breakdown at any iteration, and
+            ``x`` is zero then."""
         if not warm_start:
             x.set_zero()
         # muGrid's reductions run over the interior in double precision and
@@ -1143,16 +1149,29 @@ class Homogenization:
         "energy"``); the tail of :meth:`solve_rhs`, which has already dealt
         with a negligible right-hand side and a bad warm start.
 
-        ``x`` holds the start vector (zero, or the accepted warm start). A
-        solve that reaches the iteration cap keeps the iterate reached and
-        is counted in :attr:`cg_stagnation_count`, as in the residual path.
+        ``x`` holds the start vector (zero, or the warm start). A solve
+        that reaches the iteration cap keeps the iterate reached and is
+        counted in :attr:`cg_stagnation_count`, as in the residual path: the
+        energy error of a CG iterate never grows, so that iterate is the
+        best one.
+
+        Raises
+        ------
+        muGrid.Solvers.ConvergenceError
+            If CG breaks down at any iteration: a NaN or an infinity, or an
+            operator or a preconditioner that is not positive definite.
+            There is no iterate to fall back to (this path keeps no copy of
+            an earlier one and does not recompute a residual), so ``x`` is
+            set to zero and the error is passed on.
         """
         state_seen = {}
+        cap = self.cg_maxiter if maxiter is None else maxiter
 
         def _watch(iteration, state):
             # The callback is also called once before the first iteration.
             self.last_cg_iters = iteration
             state_seen["r"] = state["r"]
+            state_seen["rz"] = state["rz"]
             if verbose and iteration > 0:
                 estimate = state["energy_error_sq"]
                 shown = ("no estimate yet" if estimate is None else
@@ -1166,11 +1185,19 @@ class Homogenization:
             conjugate_gradients_energy(
                 self.comm, self.fc, b, x, hessp=self._hessp, prec=self._prec,
                 rtol=rtol, d_min=self.cg_delay, timer=self.timer,
-                maxiter=self.cg_maxiter if maxiter is None else maxiter,
-                callback=_watch)
+                maxiter=cap, callback=_watch)
         except ConvergenceError as err:
-            if "r" not in state_seen:
-                raise  # broke down before the first iteration
+            # The solver raises the same exception for the iteration cap and
+            # for a breakdown. The cap is the one that comes after the
+            # callback of the last iteration allowed, with r^T M r still
+            # positive there (a negative one is the indefinite
+            # preconditioner, reported after the callback too; every other
+            # breakdown comes before the callback of its iteration).
+            at_cap = (self.last_cg_iters == cap
+                      and state_seen.get("rz", 0.0) > 0.0)
+            if not at_cap:
+                x.set_zero()
+                raise
             self.cg_stagnation_count += 1
             if verbose:
                 print(f"    cg {tag}{err}; kept the iterate reached",

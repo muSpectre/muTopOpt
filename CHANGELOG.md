@@ -25,6 +25,8 @@ v1.6.0 (not yet released)
   probing and less memory (13 % at 256³), at 6–10 % more CG iterations in the 3D runs
 - ENH: CG can stop on an estimate of the energy-norm error, the error that enters the
   homogenized stiffness, instead of the residual
+- BUG: An energy-stopped CG that breaks down (NaN, an operator or preconditioner that is not
+  positive definite) raises instead of passing on its iterate as solution and as next warm start
 - ENH: Warm starts of the forward and adjoint solves between evaluations, kept on the
   device, in single precision or in host memory
 - ENH: Energy objective that matches the stiffness entries an isotropic target constrains,
