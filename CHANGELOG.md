@@ -16,12 +16,6 @@ Style for this changelog (keep to it so entries stay uniform):
 Change log for muTopOpt
 =======================
 
-v1.5.1 (not yet released)
--------------------------
-
-- PERF: With more than one rank the elasticity solves overlap the halo exchange with
-  the stencil, where muGrid supports it and every rank holds at least three planes
-
 v1.5.0 (05Nov26)
 ----------------
 
