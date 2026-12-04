@@ -435,14 +435,18 @@ class Homogenization:
         self._rhs = self.fc.real_field("to_rhs", (self.dim,), dtype=self.dtype)
         self._Ku = self.fc.real_field("to_Ku", (self.dim,), dtype=self.dtype)
 
-        # Planes per rank along the distributed axis when _hessp overlaps the
-        # halo exchange with the stencil, None when it does not (see there).
+        # Planes of this rank along the distributed axis when _hessp overlaps
+        # the halo exchange with the stencil, None when it does not (see
+        # there). All ranks must take the same path: the split exchange and
+        # the blocking one do not match each other's messages, so a rank that
+        # fell back alone (fewer than three planes after an uneven split)
+        # would hang the run. Hence the collective minimum.
         self._overlap_nz = None
         if (self.OVERLAP_HALO_EXCHANGE
                 and getattr(self.engine, "overlaps_ghost_communication", False)
                 and hasattr(self.op, "apply_planes")):
             nz = int(self.engine.nb_subdomain_grid_pts[-1])
-            if nz >= 3:
+            if self.comm.min(nz) >= 3:
                 self._overlap_nz = nz
 
         # Array module of the (possibly device-resident) fields: cupy on a GPU
@@ -633,8 +637,8 @@ class Homogenization:
     #: Overlap the halo exchange of the distributed axis with the stencil on
     #: the planes that do not need it (see _hessp). Off only for comparison;
     #: it falls back to the blocking exchange by itself wherever it cannot
-    #: overlap (one rank, a muGrid without the split exchange, slabs of
-    #: fewer than three planes).
+    #: overlap (one rank, a muGrid without the split exchange, fewer than
+    #: three planes on any rank).
     OVERLAP_HALO_EXCHANGE = True
 
     # -- solves -------------------------------------------------------------
@@ -644,13 +648,16 @@ class Homogenization:
     def _hessp(self, u, Au):
         """``Au = K u``, with the halo exchange hidden behind the stencil.
 
-        The engine is a slab: only its last axis crosses ranks, and the
-        stencil on a node reads the planes either side of it. So every plane
-        but the first and the last reads no ghost of that axis, and is
-        computed while those ghosts are still in flight; the two boundary
-        planes follow once they have arrived. On a GPU the interior stencil
-        is one asynchronous launch, so the MPI transfer and the kernel run
-        at the same time.
+        Only the exchange of the last axis is overlapped (for a slab
+        decomposition that is the only axis crossing ranks; any other is
+        exchanged before the stencil starts). The stencil on a node reads
+        the planes either side of it, so every plane but the first and the
+        last reads no ghost of that axis, and is computed while those ghosts
+        are still in flight; the two boundary planes follow once they have
+        arrived. Every rank needs three planes for that, or none overlaps:
+        the ranks must agree on the kind of exchange. On a GPU the interior
+        stencil is one asynchronous launch, so the MPI transfer and the
+        kernel run at the same time.
 
         "ghosts" times the exchange (its start and its completion), "stencil"
         the operator, so the breakdown keeps its meaning.
