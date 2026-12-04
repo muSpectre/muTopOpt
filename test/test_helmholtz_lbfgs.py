@@ -193,9 +193,9 @@ def test_host_pairs_give_the_same_run(maxcor):
         pytest.skip("muGrid without GPU support")
     import inspect
 
-    from muGrid.Optimize import l_bfgs_bounded
+    from muGrid.Optimize import l_bfgs_subspace
 
-    if "pair_store" not in inspect.signature(l_bfgs_bounded).parameters:
+    if "pair_store" not in inspect.signature(l_bfgs_subspace).parameters:
         pytest.skip("muGrid's L-BFGS has no pair_store")
     rho0 = initial_density((16, 16), kind="uniform", volume_fraction=0.5)
     runs = [optimize_helmholtz_lbfgs(make_problem(device="gpu"), rho0,
