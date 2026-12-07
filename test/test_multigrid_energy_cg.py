@@ -10,8 +10,6 @@ import muGrid
 from muTopOpt.homogenization import Homogenization
 from muTopOpt.material import SimpMaterial
 
-pytest.importorskip("muGrid.Multigrid")
-
 
 def density(nb_grid_pts, sharpness=4.0):
     """A smooth two-phase design: solid where the sum of cosines is positive,
@@ -145,6 +143,24 @@ def test_warm_start_needs_fewer_iterations():
     h.solve_macro(E, u)
     assert warm < cold
     assert h.last_cg_iters >= cold - 1              # cold again: as before
+
+
+@pytest.mark.parametrize("E_solid", [1.0, 1e-3, 1e-9])
+def test_independent_lame_parameters_are_seen_at_any_modulus(E_solid):
+    """Whether the void is a multiple of the solid does not depend on the
+    unit of the moduli: the same void, with another Poisson ratio than the
+    solid, gets its two families of element matrices and the same number of
+    iterations at any Young's modulus. (Taken for a multiple of the solid,
+    it fails the multigrid's check of the element matrices.)"""
+    def iterations(E_solid):
+        material = SimpMaterial(E_solid, 0.3, penalty=3, void_ratio=1e-3)
+        material.lam_void *= 5.0
+        _, iterations, h, *_ = solve((32, 32), material, cg_tol=1e-7,
+                                     preconditioner="multigrid")
+        assert h._mg_scales is not None
+        return iterations
+
+    assert iterations(E_solid) == iterations(1.0)
 
 
 @pytest.mark.parametrize("coarsening", COARSENINGS)

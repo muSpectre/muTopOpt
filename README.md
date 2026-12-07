@@ -35,7 +35,7 @@ References:
 
 ## Install
 
-Requires `muGrid` (≥ 1.6.0, with FFT support), `NuMPI` (newer than 0.15.2),
+Requires `muGrid` (≥ 1.7.1, with FFT support), `NuMPI` (≥ 0.19.0),
 `muTimer` and `numpy`; these are installed as dependencies. MPI runs need
 muGrid built with MPI, but not `mpi4py`: muGrid starts MPI itself
 (`muGrid.Communicator.world()`). Optional extras: `scipy` (for the serial
@@ -131,9 +131,7 @@ iterations); Galerkin is the default.
 
 The device memory of this setting is about 900 bytes per voxel with the warm
 starts and the L-BFGS pairs in host memory (`warm_start="host"`,
-`pair_store="host"`): a 512³ cell fits on one 141 GB GPU. The multigrid, the
-energy-error test and the L-BFGS on fields need a muGrid newer than 1.6.2 (not
-yet released).
+`pair_store="host"`): a 512³ cell fits on one 141 GB GPU.
 
 ### Command line
 

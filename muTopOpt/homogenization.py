@@ -79,12 +79,11 @@ from muGrid.Preconditioners import (
     make_green_jacobi_preconditioner,
     make_reference_stiffness_preconditioner,
 )
-from muGrid.Solvers import ConvergenceError, conjugate_gradients
-
-try:  # the energy-error stopping test needs a recent muGrid
-    from muGrid.Solvers import conjugate_gradients_energy
-except ImportError:
-    conjugate_gradients_energy = None
+from muGrid.Solvers import (
+    ConvergenceError,
+    conjugate_gradients,
+    conjugate_gradients_energy,
+)
 
 from .material import SimpMaterial
 from .precision import cg_rtol_floor
@@ -346,8 +345,9 @@ class Homogenization:
             raises ``ValueError`` in the first :meth:`set_density`.
         cg_tol : float, optional
             Default relative CG tolerance ``‖r‖ ≤ cg_tol ‖b‖``. ``None``
-            (default) gives ``max(1e-8, cg_rtol_floor(dtype))``, i.e. 1e-8 in
-            double and the float32 floor (1e-6) in single precision. An
+            (default) gives ``max(1e-8, cg_rtol_floor(dtype, cg_stop))``,
+            i.e. 1e-8 in double and the float32 floor in single precision:
+            1e-6 for the residual test, 1e-5 for the energy-error test. An
             explicit value below the floor is raised to it with a
             ``RuntimeWarning``.
 
@@ -369,7 +369,11 @@ class Homogenization:
             the energy error depends on the conditioning.
         cg_delay : int, optional
             Minimal number of CG steps in an energy-error estimate (default
-            0: the adaptive rule alone). Only with ``cg_stop="energy"``.
+            0: the adaptive rule alone). Only with ``cg_stop="energy"``. With
+            a preconditioner other than the multigrid, CG can stagnate before
+            it resolves soft regions, and the adaptive rule alone can stop
+            far above the tolerance; the delay must then be longer than the
+            stagnation. That combination with ``cg_delay=0`` warns.
         multigrid_precision : {"double", "single"}, optional
             Precision of the multigrid cycle (default ``"double"``).
             ``"single"`` runs the cycle in float32 between the float64 CG
@@ -521,10 +525,13 @@ class Homogenization:
 
         self.preconditioner_kind = preconditioner
         self.timer = timer
-        # Smallest relative residual this precision can actually reach; 0.0
-        # in double, so everything below is a no-op there. See
-        # muTopOpt.precision.
-        self._rtol_floor = cg_rtol_floor(self.dtype)
+        if cg_stop not in ("residual", "energy"):
+            raise ValueError(
+                f"cg_stop must be 'residual' or 'energy', got {cg_stop!r}")
+        # Smallest tolerance this precision can actually reach with this
+        # stopping test; 0.0 in double, so everything below is a no-op
+        # there. See muTopOpt.precision.
+        self._rtol_floor = cg_rtol_floor(self.dtype, cg_stop)
         self._rtol_clamp_warned = False
         # Default is dtype-aware: 1e-8 is meaningless in float32, and a
         # default the caller never chose should not produce a warning.
@@ -532,15 +539,21 @@ class Homogenization:
         self.cg_tol = (max(1e-8, self._rtol_floor) if cg_tol is None
                        else self._clamp_rtol(cg_tol))
         self.cg_maxiter = cg_maxiter
-        if cg_stop not in ("residual", "energy"):
-            raise ValueError(
-                f"cg_stop must be 'residual' or 'energy', got {cg_stop!r}")
-        if cg_stop == "energy" and conjugate_gradients_energy is None:
-            raise ValueError(
-                "cg_stop='energy' needs a muGrid with "
-                "muGrid.Solvers.conjugate_gradients_energy")
         self.cg_stop = cg_stop
         self.cg_delay = int(cg_delay)
+        if (cg_stop == "energy" and preconditioner != "multigrid"
+                and self.cg_delay == 0):
+            # The estimate and the reference energy are sums of the CG steps
+            # taken so far; with a weak preconditioner CG can stagnate on the
+            # stiff modes before it finds the soft ones, and the estimate then
+            # misses their energy (see muGrid's docs/cg_energy.md).
+            warnings.warn(
+                f"{type(self).__name__}: cg_stop='energy' with the "
+                f"{preconditioner!r} preconditioner and cg_delay=0 can stop "
+                "far above the tolerance when the material has soft regions "
+                "that CG resolves late. Use preconditioner='multigrid', or a "
+                "cg_delay longer than CG stagnates for, or cg_stop='residual'.",
+                RuntimeWarning, stacklevel=2)
         self.multigrid_precision = multigrid_precision
         self.multigrid_degree = int(multigrid_degree)
         if multigrid_coarsening not in ("galerkin", "rediscretised"):
@@ -576,6 +589,10 @@ class Homogenization:
         self.cg_divergence_factor = 1e3
         # Number of solves cut short by the safeguard (diagnostic).
         self.cg_stagnation_count = 0
+        # Whether the last solve met its stopping test (or needed no
+        # iteration); False after one counted in cg_stagnation_count.
+        self.last_cg_converged = True
+        self._cg_cap_warned = False
         # When True, print a live per-CG-iteration residual on rank 0 during
         # every solve, so convergence can be watched as it happens (opt-in;
         # verbose over a full optimization). See ``solve_rhs``.
@@ -773,8 +790,12 @@ class Homogenization:
                 "stiffness (void_ratio > 0): its smoother divides by the "
                 "diagonal of the stiffness")
 
+        # relative only: with the default absolute tolerance of isclose
+        # (1e-8) any two phases are proportional once these products are
+        # that small, i.e. for moduli below about 1e-4
         proportional = np.isclose(m.lam_void * m.mu_solid,
-                                  m.lam_solid * m.mu_void, rtol=1e-12)
+                                  m.lam_solid * m.mu_void, rtol=1e-12,
+                                  atol=0.0)
         self._mg_scales = self._lam32 = self._mu32 = None
         if proportional:
             # C(ρ) = s(ρ) C_solid: one family, with μ itself as the factor
@@ -942,13 +963,22 @@ class Homogenization:
         state-solve residual and reports the remaining error, and the
         trust-region model only needs a bounded Hessian-vector product. The
         number of such solves is counted in :attr:`cg_stagnation_count`, the
-        iterations of the last solve in :attr:`last_cg_iters`.
+        iterations of the last solve in :attr:`last_cg_iters`, and
+        :attr:`last_cg_converged` is False after one.
+
+        With ``cg_stop="energy"`` there are no such safeguards: no
+        stagnation or divergence test, no check of a warm start and no
+        recomputed residual. The iteration cap alone is tolerated, with the
+        iterate CG reached: counted and flagged in the same way, with a
+        warning the first time. A breakdown raises.
 
         Raises
         ------
         muGrid.Solvers.ConvergenceError
-            Only if CG breaks down (NaN) before its first iteration, so that
-            no iterate exists to fall back to."""
+            With ``cg_stop="residual"`` only if CG breaks down (NaN) before
+            its first iteration, so that no iterate exists to fall back to;
+            with ``cg_stop="energy"`` for a breakdown at any iteration, and
+            ``x`` is zero then."""
         if not warm_start:
             x.set_zero()
         # muGrid's reductions run over the interior in double precision and
@@ -978,6 +1008,7 @@ class Homogenization:
             if residual is not None:
                 residual.s[...] = b.s
             self.last_cg_iters = 0
+            self.last_cg_converged = True
             if verbose:
                 print(f"    cg-iter    0  {tag}skipped (negligible rhs, x=0)",
                       flush=True)
@@ -1102,6 +1133,7 @@ class Homogenization:
             # model only needs a bounded Hessian-vector product -- whereas a
             # raised ConvergenceError kills the run.
             if not guard["saved"]:
+                self.last_cg_converged = False
                 raise  # NaN before the first callback; nothing to salvage
             muGrid.linalg.copy(self._x_best, x)
             # True (non-recursive) residual of the returned iterate; the best
@@ -1122,6 +1154,7 @@ class Homogenization:
                 residual.s[...] = self._Ku.s
             self.last_cg_iters = counter["n"]
             self.cg_stagnation_count += 1
+            self.last_cg_converged = False
             if verbose:
                 why = ("stagnated" if isinstance(err, _CGStagnation)
                        else str(err))
@@ -1136,6 +1169,7 @@ class Homogenization:
             self._hessp(x, self._Ku)
             residual.s[...] = b.s - self._Ku.s
         self.last_cg_iters = counter["n"]
+        self.last_cg_converged = True
         return x
 
     def _solve_energy(self, b, x, rtol, maxiter, residual, verbose, tag):
@@ -1143,16 +1177,31 @@ class Homogenization:
         "energy"``); the tail of :meth:`solve_rhs`, which has already dealt
         with a negligible right-hand side and a bad warm start.
 
-        ``x`` holds the start vector (zero, or the accepted warm start). A
-        solve that reaches the iteration cap keeps the iterate reached and
-        is counted in :attr:`cg_stagnation_count`, as in the residual path.
+        ``x`` holds the start vector (zero, or the warm start). A solve
+        that reaches the iteration cap keeps the iterate reached, is counted
+        in :attr:`cg_stagnation_count` and clears :attr:`last_cg_converged`,
+        as in the residual path: the energy error of a CG iterate never
+        grows, so that iterate is the best one. Nothing here checks it,
+        though, and nothing ends a solve that has stopped converging before
+        the cap, so the first such solve of this object also warns.
+
+        Raises
+        ------
+        muGrid.Solvers.ConvergenceError
+            If CG breaks down at any iteration: a NaN or an infinity, or an
+            operator or a preconditioner that is not positive definite.
+            There is no iterate to fall back to (this path keeps no copy of
+            an earlier one and does not recompute a residual), so ``x`` is
+            set to zero and the error is passed on.
         """
         state_seen = {}
+        cap = self.cg_maxiter if maxiter is None else maxiter
 
         def _watch(iteration, state):
             # The callback is also called once before the first iteration.
             self.last_cg_iters = iteration
             state_seen["r"] = state["r"]
+            state_seen["rz"] = state["rz"]
             if verbose and iteration > 0:
                 estimate = state["energy_error_sq"]
                 shown = ("no estimate yet" if estimate is None else
@@ -1162,19 +1211,42 @@ class Homogenization:
                       f"(rtol={rtol:.1e})", flush=True)
 
         self.last_cg_iters = 0
+        # until the solve has returned: a breakdown leaves it False
+        self.last_cg_converged = False
         try:
             conjugate_gradients_energy(
                 self.comm, self.fc, b, x, hessp=self._hessp, prec=self._prec,
                 rtol=rtol, d_min=self.cg_delay, timer=self.timer,
-                maxiter=self.cg_maxiter if maxiter is None else maxiter,
-                callback=_watch)
+                maxiter=cap, callback=_watch)
         except ConvergenceError as err:
-            if "r" not in state_seen:
-                raise  # broke down before the first iteration
+            # The solver raises the same exception for the iteration cap and
+            # for a breakdown. The cap is the one that comes after the
+            # callback of the last iteration allowed, with r^T M r still
+            # positive there (a negative one is the indefinite
+            # preconditioner, reported after the callback too; every other
+            # breakdown comes before the callback of its iteration).
+            at_cap = (self.last_cg_iters == cap
+                      and state_seen.get("rz", 0.0) > 0.0)
+            if not at_cap:
+                x.set_zero()
+                raise
             self.cg_stagnation_count += 1
+            if not self._cg_cap_warned:
+                self._cg_cap_warned = True
+                warnings.warn(
+                    f"{type(self).__name__}: an energy-stopped CG solve "
+                    f"reached the iteration cap ({err}). The iterate reached "
+                    "is used as it is. Further such solves are counted in "
+                    "cg_stagnation_count without a warning; raise cg_maxiter "
+                    "or loosen cg_tol if there are many.",
+                    RuntimeWarning,
+                    stacklevel=4,
+                )
             if verbose:
                 print(f"    cg {tag}{err}; kept the iterate reached",
                       flush=True)
+        else:
+            self.last_cg_converged = True
         if residual is not None:
             # CG's own residual of the returned iterate: one copy instead of
             # one more operator product.
