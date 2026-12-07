@@ -36,7 +36,7 @@ References:
 
 ## Install
 
-Requires `muGrid` (≥ 1.7.1, with FFT support), `NuMPI` (≥ 0.19.0),
+Requires `muGrid` (≥ 1.7.2, with FFT support), `NuMPI` (≥ 0.19.0),
 `muTimer` and `numpy`; these are installed as dependencies. MPI runs need
 muGrid built with MPI, but not `mpi4py`: muGrid starts MPI itself
 (`muGrid.Communicator.world()`). Optional extras: `scipy` (for the serial

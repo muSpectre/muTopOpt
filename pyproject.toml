@@ -23,8 +23,9 @@ dependencies = [
     # detects GPU-aware MPI with any MPI library that reports it, and stages
     # plain device memory on an APU by itself.
     # 1.7.1: multigrid, energy-stopped CG, L-BFGS on fields, one-point
-    # hexahedron gradient, and the operators' field-shape checks
-    "muGrid>=1.7.1",
+    # hexahedron gradient, and the operators' field-shape checks; 1.7.2: an
+    # MPI run no longer aborts at exit (MPI_Type_free after MPI_Finalize)
+    "muGrid>=1.7.2",
     "muTimer",
     # The trust region runs on device (cupy) arrays from 0.18.1 on; its
     # Steihaug tolerance, which the adaptive Hessian-solve tolerance follows,
