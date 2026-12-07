@@ -22,12 +22,15 @@ dependencies = [
     # (Communicator.world(), node_rank for GPU placement, no mpi4py needed),
     # detects GPU-aware MPI with any MPI library that reports it, and stages
     # plain device memory on an APU by itself.
-    "muGrid>=1.6.0",
+    # 1.7.1: multigrid, energy-stopped CG, L-BFGS on fields, one-point
+    # hexahedron gradient, and the operators' field-shape checks
+    "muGrid>=1.7.1",
     "muTimer",
     # The trust region runs on device (cupy) arrays from 0.18.1 on; its
     # Steihaug tolerance, which the adaptive Hessian-solve tolerance follows,
     # is scale-invariant and passed to hessp from 0.18.0 on.
-    "NuMPI>=0.18.1",
+    # 0.19.0: l_bfgs_subspace, which l_bfgs_bounded now wraps
+    "NuMPI>=0.19.0",
 ]
 
 [project.optional-dependencies]

@@ -22,7 +22,6 @@ from muTopOpt.optimize import (
     optimize_helmholtz_lbfgs,
 )
 
-pytest.importorskip("muGrid.Optimize")
 
 serial_only = pytest.mark.skipif(
     muGrid.Communicator.world().size > 1, reason="serial test")
@@ -164,7 +163,6 @@ def test_smoother_length_defaults_to_the_interface_width():
 @serial_only
 def test_with_multigrid_energy_stop_and_warm_starts():
     """The fast configuration end to end."""
-    pytest.importorskip("muGrid.Multigrid")
     material = SimpMaterial(E_solid=1.0, nu=0.3, penalty=3.0, void_ratio=1e-3)
     homogenization = Homogenization(
         (16, 16), material, preconditioner="multigrid", cg_stop="energy",

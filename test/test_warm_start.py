@@ -51,7 +51,6 @@ def test_same_result_in_fewer_iterations(store):
 
 @pytest.mark.parametrize("store", ["device", "host32"])
 def test_with_multigrid_and_energy_stop(store):
-    pytest.importorskip("muGrid.Multigrid")
     options = dict(preconditioner="multigrid", cg_stop="energy")
     f_cold, g_cold, iterations_cold = evaluate_twice(
         make_problem(None, **options))

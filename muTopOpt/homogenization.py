@@ -79,12 +79,11 @@ from muGrid.Preconditioners import (
     make_green_jacobi_preconditioner,
     make_reference_stiffness_preconditioner,
 )
-from muGrid.Solvers import ConvergenceError, conjugate_gradients
-
-try:  # the energy-error stopping test needs a recent muGrid
-    from muGrid.Solvers import conjugate_gradients_energy
-except ImportError:
-    conjugate_gradients_energy = None
+from muGrid.Solvers import (
+    ConvergenceError,
+    conjugate_gradients,
+    conjugate_gradients_energy,
+)
 
 from .material import SimpMaterial
 from .precision import cg_rtol_floor
@@ -346,8 +345,9 @@ class Homogenization:
             raises ``ValueError`` in the first :meth:`set_density`.
         cg_tol : float, optional
             Default relative CG tolerance ``‖r‖ ≤ cg_tol ‖b‖``. ``None``
-            (default) gives ``max(1e-8, cg_rtol_floor(dtype))``, i.e. 1e-8 in
-            double and the float32 floor (1e-6) in single precision. An
+            (default) gives ``max(1e-8, cg_rtol_floor(dtype, cg_stop))``,
+            i.e. 1e-8 in double and the float32 floor in single precision:
+            1e-6 for the residual test, 1e-5 for the energy-error test. An
             explicit value below the floor is raised to it with a
             ``RuntimeWarning``.
 
@@ -369,7 +369,11 @@ class Homogenization:
             the energy error depends on the conditioning.
         cg_delay : int, optional
             Minimal number of CG steps in an energy-error estimate (default
-            0: the adaptive rule alone). Only with ``cg_stop="energy"``.
+            0: the adaptive rule alone). Only with ``cg_stop="energy"``. With
+            a preconditioner other than the multigrid, CG can stagnate before
+            it resolves soft regions, and the adaptive rule alone can stop
+            far above the tolerance; the delay must then be longer than the
+            stagnation. That combination with ``cg_delay=0`` warns.
         multigrid_precision : {"double", "single"}, optional
             Precision of the multigrid cycle (default ``"double"``).
             ``"single"`` runs the cycle in float32 between the float64 CG
@@ -521,10 +525,13 @@ class Homogenization:
 
         self.preconditioner_kind = preconditioner
         self.timer = timer
-        # Smallest relative residual this precision can actually reach; 0.0
-        # in double, so everything below is a no-op there. See
-        # muTopOpt.precision.
-        self._rtol_floor = cg_rtol_floor(self.dtype)
+        if cg_stop not in ("residual", "energy"):
+            raise ValueError(
+                f"cg_stop must be 'residual' or 'energy', got {cg_stop!r}")
+        # Smallest tolerance this precision can actually reach with this
+        # stopping test; 0.0 in double, so everything below is a no-op
+        # there. See muTopOpt.precision.
+        self._rtol_floor = cg_rtol_floor(self.dtype, cg_stop)
         self._rtol_clamp_warned = False
         # Default is dtype-aware: 1e-8 is meaningless in float32, and a
         # default the caller never chose should not produce a warning.
@@ -532,15 +539,21 @@ class Homogenization:
         self.cg_tol = (max(1e-8, self._rtol_floor) if cg_tol is None
                        else self._clamp_rtol(cg_tol))
         self.cg_maxiter = cg_maxiter
-        if cg_stop not in ("residual", "energy"):
-            raise ValueError(
-                f"cg_stop must be 'residual' or 'energy', got {cg_stop!r}")
-        if cg_stop == "energy" and conjugate_gradients_energy is None:
-            raise ValueError(
-                "cg_stop='energy' needs a muGrid with "
-                "muGrid.Solvers.conjugate_gradients_energy")
         self.cg_stop = cg_stop
         self.cg_delay = int(cg_delay)
+        if (cg_stop == "energy" and preconditioner != "multigrid"
+                and self.cg_delay == 0):
+            # The estimate and the reference energy are sums of the CG steps
+            # taken so far; with a weak preconditioner CG can stagnate on the
+            # stiff modes before it finds the soft ones, and the estimate then
+            # misses their energy (see muGrid's docs/cg_energy.md).
+            warnings.warn(
+                f"{type(self).__name__}: cg_stop='energy' with the "
+                f"{preconditioner!r} preconditioner and cg_delay=0 can stop "
+                "far above the tolerance when the material has soft regions "
+                "that CG resolves late. Use preconditioner='multigrid', or a "
+                "cg_delay longer than CG stagnates for, or cg_stop='residual'.",
+                RuntimeWarning, stacklevel=2)
         self.multigrid_precision = multigrid_precision
         self.multigrid_degree = int(multigrid_degree)
         if multigrid_coarsening not in ("galerkin", "rediscretised"):

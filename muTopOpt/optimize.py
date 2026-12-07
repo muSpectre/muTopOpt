@@ -750,12 +750,10 @@ def optimize_helmholtz_lbfgs(problem, rho0, maxiter=200, gtol=2.5, ftol=0.0,
         return False
 
     gscale = _gradient_scale(problem)
-    # pair_store only when asked for: a muGrid without it runs the default
-    store = {} if pair_store == "device" else {"pair_store": pair_store}
     result = l_bfgs_subspace(
         h.comm, h.fc, fun, design, lower=bounds[0], upper=bounds[1],
         precond=smoother, maxcor=maxcor, gtol=gtol * gscale, ftol=ftol,
-        xtol=xtol, maxiter=maxiter, callback=_cb, **store)
+        xtol=xtol, maxiter=maxiter, callback=_cb, pair_store=pair_store)
     info = {
         "success": bool(result.success),
         "message": result.message,

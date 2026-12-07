@@ -13,7 +13,7 @@ Device-memory savings that must not change any result:
 import numpy as np
 import pytest
 
-from muTopOpt.homogenization import Homogenization, conjugate_gradients_energy
+from muTopOpt.homogenization import Homogenization
 from muTopOpt.material import SimpMaterial
 
 SCRATCH = ("to_Ku", "to_cg_best")
@@ -33,8 +33,6 @@ def _solve(h):
     h.solve_macro(E, u, warm_start=True)  # the warm-start guard uses K u
 
 
-@pytest.mark.skipif(conjugate_gradients_energy is None,
-                    reason="needs muGrid's energy-stopped CG")
 def test_energy_cg_allocates_no_scratch(comm):
     h = _homogenization(comm=comm, cg_stop="energy")
     _solve(h)

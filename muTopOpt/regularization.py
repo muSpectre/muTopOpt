@@ -305,11 +305,7 @@ def _gradient_term_element(homogenization, quadrature):
         return homogenization.element
     if quadrature == "one_point":
         # Only the trilinear hexahedron has a one-point variant in muGrid.
-        one_point = getattr(muGrid.FEMElement, "q1_reduced", None)
-        if one_point is None:
-            raise ValueError(
-                "gradient_quadrature='one_point' needs a muGrid with "
-                "FEMElement.q1_reduced")
+        one_point = muGrid.FEMElement.q1_reduced
         if (homogenization.dim != 3
                 or homogenization.element != muGrid.FEMElement.q1):
             raise ValueError(
