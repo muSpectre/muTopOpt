@@ -460,8 +460,8 @@ class StressTargetProblem:
             # it can retune the inner accuracy at the next accepted outer
             # iterate. This is the *masked* infinity norm -- box-active
             # components whose gradient points further into the bound are
-            # zeroed, matching the stationarity measure l_bfgs_bounded
-            # converges on (NuMPI ``_kkt_residual``). ``rho`` is the design
+            # zeroed, matching the stationarity measure the L-BFGS drivers
+            # converge on. ``rho`` is the design
             # variable (element or nodal) the optimizer bounds in [lo, hi].
             lo, hi = self.inner_tolerance.bounds
             tol_box = 1e-12

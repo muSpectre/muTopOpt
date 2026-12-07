@@ -27,13 +27,16 @@ i.e. ``gtol`` is stated for the mesh-invariant volume-fraction derivative
 Drivers
 -------
 :func:`optimize_bounded_lbfgs`
-    NuMPI's MPI-distributed projected L-BFGS (``l_bfgs_bounded``). The search
-    direction ``d = -H g_free`` comes from the two-loop recursion over the
-    last ``maxcor`` curvature pairs ``(s, y) = (ρ_new - ρ, g_free,new -
-    g_free)`` (a pair is stored only if ``sᵀy > 1e-12 ‖s‖ ‖y‖``). The step
-    ``ρ_new = Π(ρ + α d)`` is found by halving ``α`` (from 1) along the
-    projection arc until the Armijo condition
-    ``f(ρ_new) ≤ f(ρ) + c₁ α g_freeᵀ d`` holds.
+    NuMPI's MPI-distributed bound-constrained L-BFGS in the free subspace
+    (``l_bfgs_subspace``). The search direction ``d = -H g_free`` is zero on
+    the densities pinned at a bound and comes from the two-loop recursion
+    over the free entries of the last ``maxcor`` curvature pairs
+    ``(s, y) = (ρ_new - ρ, g_new - g)`` (raw gradients; a pair is used only if
+    its free part has ``sᵀy > 1e-12 ‖s‖ ‖y‖``). The step
+    ``ρ_new = Π(ρ + α d)`` is found by halving ``α`` until the Armijo
+    condition holds for the step actually taken, ``f(ρ_new) ≤ f(ρ) +
+    c₁ gᵀ(ρ_new - ρ)``; once the change of ``f`` is at its round-off, the
+    approximate Armijo condition of Hager & Zhang is used.
 :func:`optimize_trust_region`
     NuMPI's MPI-distributed bound-constrained trust-region Newton-CG
     (``tr_newton_bounded``), using exact Hessian-vector products ``H v`` from
@@ -52,8 +55,8 @@ Drivers
     reached the boundary (unchanged otherwise).
 :func:`optimize_helmholtz_lbfgs`
     muGrid's L-BFGS on fields (``muGrid.Optimize.l_bfgs_subspace``), the
-    algorithm of NuMPI's ``l_bfgs_subspace`` (not of ``l_bfgs_bounded``,
-    which the driver above calls) with the initial inverse Hessian
+    algorithm of NuMPI's ``l_bfgs_subspace``, which the driver above
+    calls, with the initial inverse Hessian
     ``γ P M P``: ``M = (I − c ℓ² Δ_h)⁻¹`` the Helmholtz smoother of
     :func:`helmholtz_preconditioner`, ``P`` the projector onto the free
     densities. The smoother turns a voxel-wise gradient step into one that
@@ -132,9 +135,9 @@ class AdaptiveInnerTolerance:
       term (Eisenstat--Walker "choice 2" form): coarse while far from a
       stationary point (no oversolving), tightening in proportion to the
       gradient as it approaches one. ``γ`` is the box-KKT gradient norm, the
-      same stationarity measure ``l_bfgs_bounded`` converges on (NuMPI
-      ``_kkt_residual``). The *relative* form ``γ_k / γ_0`` makes the
-      coupling independent of the units of ``γ`` and hence of the mesh
+      same stationarity measure the L-BFGS drivers converge on. The
+      *relative* form ``γ_k / γ_0`` makes the coupling independent of the
+      units of ``γ`` and hence of the mesh
       resolution; an absolute term ``c γ_k^alpha`` would compare a
       mesh-dependent quantity against the mesh-independent tolerances.
 
@@ -496,14 +499,14 @@ def optimize_bounded_lbfgs(problem, rho0, comm=None, maxiter=200, gtol=2.5,
         :attr:`AdaptiveInnerTolerance.history` list, or ``None`` with a fixed
         tolerance).
     """
-    from NuMPI.Optimization import l_bfgs_bounded
+    from NuMPI.Optimization import l_bfgs_subspace
 
     history = []
     inner_tol = _make_inner_tolerance(
         problem, cg_tol_start, cg_tol_min, cg_forcing_c, cg_forcing_exp,
         cg_stall_rel, cg_stall_shrink, bounds)
 
-    # The local density grid is passed as-is: NuMPI's l_bfgs_bounded handles an
+    # The local density grid is passed as-is: NuMPI's l_bfgs_subspace handles an
     # n-D x0 (keeping its iterate/gradient/history flat internally) and returns
     # the result in the same shape.
     def fun(x):
@@ -524,7 +527,7 @@ def optimize_bounded_lbfgs(problem, rho0, comm=None, maxiter=200, gtol=2.5,
     # NuMPI compares the raw per-variable gradient; gtol/max_grad are in
     # mesh-invariant ĝ units (see _gradient_scale).
     gscale = _gradient_scale(problem)
-    res = l_bfgs_bounded(
+    res = l_bfgs_subspace(
         fun, np.asarray(rho0, dtype=float), jac=None,
         bounds_lo=bounds[0], bounds_hi=bounds[1],
         gtol=gtol * gscale, ftol=ftol, xtol=xtol, maxiter=maxiter,
