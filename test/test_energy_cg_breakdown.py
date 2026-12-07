@@ -11,12 +11,7 @@ import pytest
 from muGrid.Solvers import ConvergenceError
 
 from muTopOpt import Homogenization, SimpMaterial, StressTargetProblem
-from muTopOpt import homogenization
 from muTopOpt.loadcases import isotropic_stiffness_tensor, target_load_cases
-
-if homogenization.conjugate_gradients_energy is None:
-    pytest.skip("needs muGrid.Solvers.conjugate_gradients_energy",
-                allow_module_level=True)
 
 N = 16
 STRAIN = np.array([[1.0, 0.0], [0.0, 0.0]])

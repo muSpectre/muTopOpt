@@ -10,8 +10,6 @@ import muGrid
 from muTopOpt.homogenization import Homogenization
 from muTopOpt.material import SimpMaterial
 
-pytest.importorskip("muGrid.Multigrid")
-
 
 def density(nb_grid_pts, sharpness=4.0):
     """A smooth two-phase design: solid where the sum of cosines is positive,
