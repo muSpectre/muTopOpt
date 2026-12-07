@@ -198,6 +198,36 @@ the run; the adjoint-corrected objective and the trust-region accuracy
 control account for the extra solve error. `inner_solver.print_iterations`
 prints a detail line per cut-short solve.
 
+## Releasing
+
+The version number comes from the git tag
+([hatch-vcs](https://github.com/ofek/hatch-vcs)); it is written nowhere in
+the source. The change log is assembled from the fragments in
+[`changelog.d/`](changelog.d/README.md) with
+[towncrier](https://towncrier.readthedocs.io) and never edited by hand. To
+release version `X.Y.Z`:
+
+1. On a branch off the current `main`, collect the fragments into
+   `CHANGELOG.md` (this also deletes them), using today's date:
+
+       pip install towncrier
+       towncrier build --version X.Y.Z --date 07Dec26
+
+   `--draft` shows the result without writing anything.
+2. Commit, open a pull request with the label `no-changelog` and merge it
+   once CI is green. Merge any stacked pull requests into their base branch
+   before that branch goes into `main`.
+3. Tag the merge commit on `main` with the bare version number (no `v`) and
+   push the tag:
+
+       git tag X.Y.Z
+       git push origin X.Y.Z
+
+4. The tag triggers the `Release` workflow, which creates the
+   [release page](https://github.com/muSpectre/muTopOpt/releases) from the
+   section of the version in `CHANGELOG.md`, and fails if there is none.
+   muTopOpt is not published on PyPI.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
