@@ -1129,7 +1129,9 @@ class Homogenization:
                  "saved": False, "saved_rr": np.inf}
 
         def _count(iteration, state):
-            counter["n"] += 1
+            # The callback also runs once before the first iteration
+            # (iteration 0): count iterations, not calls.
+            counter["n"] = iteration
             rr = float(state["rr"])
             if verbose:
                 res = np.sqrt(rr)
