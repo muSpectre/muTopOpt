@@ -157,6 +157,13 @@ def energy_load_cases(dim, target_sigma, magnitude=1.0, weight=1.0):
     list of LoadCase
         One per unit strain, in the order of :func:`unit_strains`, each
         with its ``energy_terms``.
+
+    Raises
+    ------
+    ValueError
+        If one of the target energies is zero, e.g. the coupling between
+        two normal strains of a target with a Poisson ratio of 0: the
+        misfit is relative to the target energy.
     """
     strains = unit_strains(dim, magnitude)
     cases = []
@@ -165,6 +172,16 @@ def energy_load_cases(dim, target_sigma, magnitude=1.0, weight=1.0):
         lefts = range(index, dim) if index < dim else [index]
         terms = [(strains[k], float(np.sum(strains[k] * target)), 1.0)
                  for k in lefts]
+        for k, (left, energy, _) in zip(lefts, terms):
+            # zero up to the round-off of a target given by its moduli
+            if abs(energy) <= 1e-12 * np.linalg.norm(left) * np.linalg.norm(
+                    target):
+                raise ValueError(
+                    f"the target energy of strain {k} with the stress of "
+                    f"strain {index} is zero (a target without that "
+                    "coupling, e.g. a Poisson ratio of 0): the energy "
+                    "objective divides by it. Use the stress objective "
+                    "(target_load_cases) for this target.")
         cases.append(LoadCase(strain, target, weight, terms))
     return cases
 

@@ -492,9 +492,19 @@ class StressTargetProblem:
             return self.warm_starts.load(key, field)
 
     def _store_warm_start(self, key, field):
-        if self.warm_starts is not None:
-            with timer("warm start"):
-                self.warm_starts.store(key, field)
+        """Keep the solution of the solve that has just returned as the start
+        vector of the next evaluation. An energy-stopped solve that ran into
+        the iteration cap is not kept: nothing has checked its iterate, and
+        the next solve would take it without a check as well. (The residual
+        path returns an iterate it has checked against the zero solution, and
+        checks every warm start; a solve that breaks down raises before it
+        gets here.)"""
+        if self.warm_starts is None:
+            return
+        if self.h.cg_stop == "energy" and not self.h.last_cg_converged:
+            return
+        with timer("warm start"):
+            self.warm_starts.store(key, field)
 
     def ensure_state(self, rho):
         """Make the cached linearization point match ``rho``, re-evaluating
