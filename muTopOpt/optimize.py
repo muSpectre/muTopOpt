@@ -52,7 +52,8 @@ Drivers
     reached the boundary (unchanged otherwise).
 :func:`optimize_helmholtz_lbfgs`
     muGrid's L-BFGS on fields (``muGrid.Optimize.l_bfgs_subspace``), the
-    algorithm of the NuMPI driver above with the initial inverse Hessian
+    algorithm of NuMPI's ``l_bfgs_subspace`` (not of ``l_bfgs_bounded``,
+    which the driver above calls) with the initial inverse Hessian
     ``γ P M P``: ``M = (I − c ℓ² Δ_h)⁻¹`` the Helmholtz smoother of
     :func:`helmholtz_preconditioner`, ``P`` the projector onto the free
     densities. The smoother turns a voxel-wise gradient step into one that
