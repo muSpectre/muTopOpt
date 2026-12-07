@@ -153,7 +153,9 @@ the energy test is 1e-5.
 With more than one MPI rank the elasticity solves overlap the halo exchange
 with the stencil, where every rank holds at least three planes of the grid;
 `Homogenization.OVERLAP_HALO_EXCHANGE = False` switches this off for
-comparisons.
+comparisons. On CPU ranks this makes the operator 1.4–1.6× faster with 4 and
+8 ranks at 96³ and 128³. With two ranks sharing one GPU and MPI that is not
+GPU-aware it was 12–15 % slower; it has not been measured on several GPUs yet.
 
 The device memory of this setting is about 900 bytes per voxel with the warm
 starts and the L-BFGS pairs in host memory (`warm_start="host"`,
