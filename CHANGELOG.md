@@ -9,6 +9,16 @@ Change log for muTopOpt
 
 <!-- towncrier release notes start -->
 
+v1.6.1 (07Dec26)
+----------------
+
+- MAINT: `optimize_bounded_lbfgs` calls NuMPI's `l_bfgs_subspace` instead of the deprecated `l_bfgs_bounded`, which in NuMPI
+  0.19.0 wraps it: the iterates are the same, and the `DeprecationWarning` is gone
+- DOC: The overlap of the halo exchange is measured: 1.4–1.6 times faster elasticity products on 4 and 8 CPU ranks,
+  documented with the switch and in the README
+- BUILD: Requires muGrid 1.7.2, with which runs on several MPI ranks no longer end with exit code 14 ("MPI_Type_free()
+  called after MPI_FINALIZE") after they have finished
+
 v1.6.0 (07Dec26)
 ----------------
 
