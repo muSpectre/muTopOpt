@@ -15,10 +15,10 @@ from muTopOpt import (
 )
 from muTopOpt.loadcases import isotropic_stiffness_tensor, target_load_cases
 from muTopOpt.optimize import (
+    _gradient_scale,
     first_step_scaled,
     helmholtz_preconditioner,
     initial_density,
-    optimize_bounded_lbfgs,
     optimize_helmholtz_lbfgs,
 )
 
@@ -103,17 +103,27 @@ def test_first_step_bounds_the_first_change():
 
 
 @serial_only
-def test_without_smoother_follows_the_numpi_driver():
-    """precond=None is NuMPI's algorithm on fields: the same objectives,
-    iterate by iterate, to the accuracy of the inner solves."""
+def test_without_smoother_follows_numpi():
+    """precond=None is NuMPI's l_bfgs_subspace on fields: the same
+    objectives, iterate by iterate, to the accuracy of the inner solves."""
+    numpi = pytest.importorskip("NuMPI.Optimization")
+    if not hasattr(numpi, "l_bfgs_subspace"):
+        pytest.skip("NuMPI without l_bfgs_subspace (before 0.19.0)")
     rho0 = initial_density((16, 16), kind="uniform", volume_fraction=0.5)
-    _, reference = optimize_bounded_lbfgs(make_problem(), rho0, maxiter=8,
-                                          maxcor=20)
+
+    problem = make_problem()
+    reference = []
+    gscale = _gradient_scale(problem)
+    result = numpi.l_bfgs_subspace(
+        problem.objective_and_gradient, np.asarray(rho0, dtype=float),
+        bounds_lo=0.0, bounds_hi=1.0, gtol=2.5 * gscale, maxiter=8,
+        maxcor=20,
+        callback=lambda x: reference.append(problem.last["objective"]))
+
     _, info = optimize_helmholtz_lbfgs(make_problem(), rho0, maxiter=8,
                                        precond=None)
-    np.testing.assert_allclose(info["history"], reference["history"],
-                               rtol=1e-6)
-    assert info["nit"] == reference["nit"]
+    np.testing.assert_allclose(info["history"], reference, rtol=1e-6)
+    assert info["nit"] == result.nit
 
 
 def test_reduces_the_objective_within_the_bounds(comm):
@@ -193,9 +203,9 @@ def test_host_pairs_give_the_same_run(maxcor):
         pytest.skip("muGrid without GPU support")
     import inspect
 
-    from muGrid.Optimize import l_bfgs_bounded
+    from muGrid.Optimize import l_bfgs_subspace
 
-    if "pair_store" not in inspect.signature(l_bfgs_bounded).parameters:
+    if "pair_store" not in inspect.signature(l_bfgs_subspace).parameters:
         pytest.skip("muGrid's L-BFGS has no pair_store")
     rho0 = initial_density((16, 16), kind="uniform", volume_fraction=0.5)
     runs = [optimize_helmholtz_lbfgs(make_problem(device="gpu"), rho0,

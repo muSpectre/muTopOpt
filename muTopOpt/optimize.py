@@ -51,8 +51,9 @@ Drivers
     ``r < 1/4`` and ``Δ ← min(2Δ, Δ_max)`` if ``r > 3/4`` and the step
     reached the boundary (unchanged otherwise).
 :func:`optimize_helmholtz_lbfgs`
-    muGrid's L-BFGS on fields (``muGrid.Optimize.l_bfgs_bounded``), the
-    algorithm of the NuMPI driver above with the initial inverse Hessian
+    muGrid's L-BFGS on fields (``muGrid.Optimize.l_bfgs_subspace``), the
+    algorithm of NuMPI's ``l_bfgs_subspace`` (not of ``l_bfgs_bounded``,
+    which the driver above calls) with the initial inverse Hessian
     ``γ P M P``: ``M = (I − c ℓ² Δ_h)⁻¹`` the Helmholtz smoother of
     :func:`helmholtz_preconditioner`, ``P`` the projector onto the free
     densities. The smoother turns a voxel-wise gradient step into one that
@@ -701,7 +702,7 @@ def optimize_helmholtz_lbfgs(problem, rho0, maxiter=200, gtol=2.5, ftol=0.0,
         evaluations of the objective) and, with ``first_step``,
         ``first_step_sigma`` (the factor ``σ``).
     """
-    from muGrid.Optimize import l_bfgs_bounded
+    from muGrid.Optimize import l_bfgs_subspace
 
     h = problem.h
     history = []
@@ -751,7 +752,7 @@ def optimize_helmholtz_lbfgs(problem, rho0, maxiter=200, gtol=2.5, ftol=0.0,
     gscale = _gradient_scale(problem)
     # pair_store only when asked for: a muGrid without it runs the default
     store = {} if pair_store == "device" else {"pair_store": pair_store}
-    result = l_bfgs_bounded(
+    result = l_bfgs_subspace(
         h.comm, h.fc, fun, design, lower=bounds[0], upper=bounds[1],
         precond=smoother, maxcor=maxcor, gtol=gtol * gscale, ftol=ftol,
         xtol=xtol, maxiter=maxiter, callback=_cb, **store)
