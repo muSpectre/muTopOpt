@@ -9,10 +9,11 @@ Poisson's ratio. It uses a SIMP material interpolation, a stress-matching
 objective with Modica–Mortola phase-field regularization (no explicit volume
 constraint), and the discrete adjoint method for exact sensitivities. The
 micromechanical equilibrium and the adjoint problem — the two expensive parts
-of every optimization step — are solved by muGrid's matrix-free, GPU-capable,
-J-FFT (Green–Jacobi) preconditioned conjugate gradient. Unit cells can be 2D
-or 3D, the density can live on elements or on nodes, and runs can be
-MPI-parallel. A heat-conduction (scalar diffusion) variant is included.
+of every optimization step — are solved by muGrid's matrix-free, GPU-capable
+conjugate gradient, preconditioned with J-FFT (Green–Jacobi) or, for large
+high-contrast cells, with a geometric multigrid. Unit cells can be 2D or 3D,
+the density can live on elements or on nodes, and runs can be MPI-parallel. A
+heat-conduction (scalar diffusion) variant is included.
 
 The mathematics is documented in the module docstrings:
 
@@ -35,7 +36,7 @@ References:
 
 ## Install
 
-Requires `muGrid` (≥ 1.6.0, with FFT support), `NuMPI` (newer than 0.15.2),
+Requires `muGrid` (≥ 1.7.1, with FFT support), `NuMPI` (≥ 0.19.0),
 `muTimer` and `numpy`; these are installed as dependencies. MPI runs need
 muGrid built with MPI, but not `mpi4py`: muGrid starts MPI itself
 (`muGrid.Communicator.world()`). Optional extras: `scipy` (for the serial
@@ -44,8 +45,12 @@ muGrid built with MPI, but not `mpi4py`: muGrid starts MPI itself
 GPU support, `muGrid` must be compiled with CUDA or ROCm/HIP support and you
 additionally need `cupy`.
 
+muTopOpt is not published on PyPI. Install it from a checkout, or directly
+from GitHub:
+
 ```bash
-pip install -e ".[test,scipy]"
+pip install -e ".[test,scipy]"                                  # from a checkout
+pip install "muTopOpt @ git+https://github.com/muSpectre/muTopOpt@1.6.0"
 ```
 
 ### GPU memory
@@ -98,9 +103,18 @@ rho, info = optimize_lbfgs(problem, rho0, maxiter=200)
 For grids of 128³ and more, the fast settings are: muGrid's multigrid
 preconditioner with CG stopped on the energy error, warm starts between
 evaluations, the energy objective, and L-BFGS on fields with the Helmholtz
-smoother; designs move coarse to fine. `benchmarks/large_3d.py` runs the 3D
-auxetic problem of the large-grid studies this way (with an option for every
+smoother; designs move coarse to fine. On one L40S, 30 iterations of the 3D
+auxetic problem at 128³ took 101 s with these settings instead of 1730 s with
+Green–Jacobi, residual stopping and NuMPI's L-BFGS, and reached a lower
+objective. `benchmarks/large_3d.py` runs that problem (with an option for every
 piece, a memory report and grid continuation):
+
+```bash
+python benchmarks/large_3d.py --nb-grid-pts 64 --device gpu --maxiter 30
+python benchmarks/large_3d.py --nb-grid-pts 32 64 128 --output chain --maxiter 200
+```
+
+In Python:
 
 ```python
 from muTopOpt import (Homogenization, NodalPhaseFieldRegularization,
@@ -129,11 +143,21 @@ rho, info = optimize_helmholtz_lbfgs(problem, rho0, maxiter=500, gtol=0.0,
 (no probing at a design update, 13 % less GPU memory at 256³, 6–10 % more CG
 iterations); Galerkin is the default.
 
+Use `cg_stop="energy"` with the multigrid. With a weaker preconditioner CG can
+stagnate before it resolves soft regions, and the estimate of the energy error
+then misses their energy and stops far above the tolerance; that combination
+warns unless `cg_delay` sets a minimal delay (see `muTopOpt/homogenization.py`
+and muGrid's `docs/cg_energy.md`). In single precision the lowest tolerance of
+the energy test is 1e-5.
+
+With more than one MPI rank the elasticity solves overlap the halo exchange
+with the stencil, where every rank holds at least three planes of the grid;
+`Homogenization.OVERLAP_HALO_EXCHANGE = False` switches this off for
+comparisons.
+
 The device memory of this setting is about 900 bytes per voxel with the warm
 starts and the L-BFGS pairs in host memory (`warm_start="host"`,
-`pair_store="host"`): a 512³ cell fits on one 141 GB GPU. The multigrid, the
-energy-error test and the L-BFGS on fields need a muGrid newer than 1.6.2 (not
-yet released).
+`pair_store="host"`): a 512³ cell fits on one 141 GB GPU.
 
 ### Command line
 
@@ -199,6 +223,36 @@ solution, with the true residual $b - Kx$ recomputed) instead of aborting
 the run; the adjoint-corrected objective and the trust-region accuracy
 control account for the extra solve error. `inner_solver.print_iterations`
 prints a detail line per cut-short solve.
+
+## Releasing
+
+The version number comes from the git tag
+([hatch-vcs](https://github.com/ofek/hatch-vcs)); it is written nowhere in
+the source. The change log is assembled from the fragments in
+[`changelog.d/`](changelog.d/README.md) with
+[towncrier](https://towncrier.readthedocs.io) and never edited by hand. To
+release version `X.Y.Z`:
+
+1. On a branch off the current `main`, collect the fragments into
+   `CHANGELOG.md` (this also deletes them), using today's date:
+
+       pip install towncrier
+       towncrier build --version X.Y.Z --date 07Dec26
+
+   `--draft` shows the result without writing anything.
+2. Commit, open a pull request with the label `no-changelog` and merge it
+   once CI is green. Merge any stacked pull requests into their base branch
+   before that branch goes into `main`.
+3. Tag the merge commit on `main` with the bare version number (no `v`) and
+   push the tag:
+
+       git tag X.Y.Z
+       git push origin X.Y.Z
+
+4. The tag triggers the `Release` workflow, which creates the
+   [release page](https://github.com/muSpectre/muTopOpt/releases) from the
+   section of the version in `CHANGELOG.md`, and fails if there is none.
+   muTopOpt is not published on PyPI.
 
 ## License
 

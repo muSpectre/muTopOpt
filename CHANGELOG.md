@@ -9,6 +9,46 @@ Change log for muTopOpt
 
 <!-- towncrier release notes start -->
 
+v1.6.0 (07Dec26)
+----------------
+
+- ENH: Benchmark of the 3D auxetic problem of the large-grid studies, with an option for
+  every piece, grid continuation, a device-memory report, random Cahn–Hilliard starts and snapshots
+- ENH: CG can stop on an estimate of the energy-norm error, the error that enters the
+  homogenized stiffness, instead of the residual; in single precision its default and
+  lowest tolerance is the float32 floor of the estimate (1e-5), and without the multigrid and a minimal delay it
+  warns that it can stop early on soft regions
+- ENH: Grid continuation: a design moves to a finer grid by trilinear interpolation, which
+  represents a nodal design exactly, and can be written for the next run
+- ENH: Energy objective that matches the stiffness entries an isotropic target constrains,
+  and an isotropic auxetic target
+- ENH: The first L-BFGS step can be bounded, which avoids overshooting steps and stalls
+  when an optimisation restarts from a converged design (off by default)
+- ENH: L-BFGS on fields with a Helmholtz smoother as initial inverse Hessian: no vector
+  leaves the GPU, and the curvature pairs can be kept in host memory
+- ENH: Multigrid preconditioner for large high-contrast cells, rebuilt for every design:
+  13 CG iterations per load case at 128³ on a GPU instead of 128 with Green-Jacobi
+- ENH: The multigrid's coarse levels can be re-discretised instead of Galerkin: a setup without
+  probing and less memory (13 % at 256³), at 6–10 % more CG iterations in the 3D runs
+- ENH: The nodal phase-field gradient term can use one quadrature point per voxel, which
+  reproduces the objective of the muFFTTO large-grid studies exactly
+- ENH: Warm starts of the forward and adjoint solves between evaluations, kept on the
+  device, in single precision or in host memory
+- BUG: An energy-stopped CG that breaks down (NaN, an operator or preconditioner that is not
+  positive definite) raises instead of passing on its iterate as solution and as next warm start
+- BUG: An energy-stopped CG that runs into the iteration cap warns once, is flagged as not
+  converged for the caller, and its iterate is no longer kept as the next warm start
+- BUG: The energy objective refuses a target with a vanishing energy (e.g. Poisson ratio 0)
+  with a clear error when the load cases are built, instead of dividing by zero later
+- BUG: The multigrid no longer takes a void with its own Poisson ratio for a multiple of the
+  solid when the moduli are small numbers (below about 1e-4), where its setup then failed
+- PERF: About 100 bytes per voxel less device memory in an evaluation; with warm starts
+  and pairs in host memory a 3D run needs about 900 bytes per voxel on the GPU
+- PERF: With more than one rank the elasticity solves overlap the halo exchange with
+  the stencil, where muGrid supports it and every rank holds at least three planes
+- BUILD: Requires muGrid 1.7.1 and NuMPI 0.19.0, which have the multigrid, the energy-stopped CG and the L-BFGS on fields
+- CI: Tagging a release creates its page on GitHub from the version's section of the change log
+
 v1.5.0 (05Nov26)
 ----------------
 
