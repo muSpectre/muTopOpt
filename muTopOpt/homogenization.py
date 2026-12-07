@@ -887,6 +887,12 @@ class Homogenization:
     #: it falls back to the blocking exchange by itself wherever it cannot
     #: overlap (one rank, a muGrid without the split exchange, fewer than
     #: three planes on any rank).
+    #:
+    #: Measured (one product K u, 3D, Open MPI 5 on one 16-core node):
+    #: on CPU ranks 1.4-1.6x faster with 4 and 8 ranks at 96^3 and 128^3,
+    #: no change with 2; with 2 ranks sharing one GPU and MPI that is not
+    #: GPU-aware, 12-15 % slower (three kernel launches and nothing to hide
+    #: the staged exchange behind). Not yet measured on several GPUs.
     OVERLAP_HALO_EXCHANGE = True
 
     # -- solves -------------------------------------------------------------
