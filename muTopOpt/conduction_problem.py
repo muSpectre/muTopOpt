@@ -129,7 +129,9 @@ class FluxTargetProblem:
         ``None`` for the fixed default). With an adaptive tolerance attached,
         the box-KKT gradient norm in ``ĝ`` units is passed to its
         :meth:`~muTopOpt.optimize.AdaptiveInnerTolerance.observe`."""
-        rho = np.asarray(rho, dtype=float)
+        # The optimizers on fields pass arrays of the fields' module (cupy
+        # on a GPU); the problem works on the host.
+        rho = np.asarray(self.h.to_host(rho), dtype=float)
         h = self.h
         V = h.domain_volume
         h.set_density(rho)

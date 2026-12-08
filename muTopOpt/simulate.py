@@ -37,9 +37,10 @@ where f_reg is the Modica-Mortola phase-field regularization with interface
 width ``regularization.interface_width`` and weight
 ``regularization.weight``. The gradient comes from the discrete adjoint (one
 extra solve per load case). The outer optimizer (``optimizer.method``) is
-either NuMPI's bound-constrained trust-region Newton-CG with exact
-Hessian-vector products or NuMPI's projected L-BFGS; both run MPI-distributed
-on the same domain decomposition as the fields. The inner CG tolerance adapts
+either muGrid's bound-constrained trust-region Newton-CG with exact
+Hessian-vector products or muGrid's projected L-BFGS; both work on fields
+with the same domain decomposition as the solver's, on the GPU in a GPU
+run. The inner CG tolerance adapts
 from ``inner_solver.adaptive.initial_tolerance`` down to its minimum (see
 muTopOpt.optimize). The run starts from a generated field
 (``initial_density.source``) or from the last frame of a previous output
@@ -264,15 +265,8 @@ def main():
 
     # Resolve 'auto': the trust-region Newton-CG is the robust default (its
     # acceptance test cannot drown in inner-solve noise the way a line search
-    # does), but it needs a NuMPI providing tr_newton_bounded.
-    optimizer = args.optimizer
-    if optimizer == "auto":
-        try:
-            from NuMPI.Optimization import tr_newton_bounded  # noqa: F401
-
-            optimizer = "tr"
-        except ImportError:
-            optimizer = "lbfgs"
+    # does).
+    optimizer = "tr" if args.optimizer == "auto" else args.optimizer
 
     # Precision-aware accuracy limits. In float32 the *true* residual b - Kx
     # of the CG solve stagnates at |r|/|b| ~ 1.5e-6 (only the recursive CG
@@ -698,7 +692,7 @@ def main():
         still grow them. With the optimizer's final `info` the attributes get
         their final values and their true length. Every value is globally
         consistent across ranks (the histories are built from global
-        reductions, and NuMPI's optimizers return the same result on every
+        reductions, and muGrid's optimizers return the same result on every
         rank), so updating from all ranks is safe."""
         final = info is not None
 

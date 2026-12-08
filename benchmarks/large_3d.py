@@ -29,8 +29,8 @@ buys:
   ``--multigrid-coarsening galerkin | rediscretised``
 * ``--cg-stop energy | residual``
 * ``--warm-start device | device32 | host | host32 | none``
-* ``--optimizer helmholtz | numpi`` (L-BFGS on fields with the Helmholtz
-  smoother, or NuMPI's L-BFGS on host arrays)
+* ``--optimizer helmholtz | plain`` (L-BFGS on fields with the Helmholtz
+  smoother, or without it)
 * ``--lbfgs-pairs device | host`` (where the L-BFGS on fields keeps its
   curvature pairs)
 * ``--lbfgs-first-step X`` (the Helmholtz H_0 scaled so that the first
@@ -369,7 +369,8 @@ def main():
     parser.add_argument("--cg-stop", default="energy")
     parser.add_argument("--cg-tol", type=float, default=1e-6)
     parser.add_argument("--warm-start", default="device")
-    parser.add_argument("--optimizer", default="helmholtz")
+    parser.add_argument("--optimizer", default="helmholtz",
+                        choices=("helmholtz", "plain"))
     parser.add_argument("--lbfgs-pairs", default="device",
                         choices=("device", "host"),
                         help="where the L-BFGS on fields keeps its pairs")

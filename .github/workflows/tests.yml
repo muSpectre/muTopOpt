@@ -20,10 +20,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # muTopOpt is pure Python; muGrid/NuMPI come from PyPI wheels (the
-        # single-precision preconditioner needs muGrid >= 0.112.0, pinned in
-        # pyproject.toml). Test the oldest and newest supported Pythons, with
-        # and without MPI.
+        # muTopOpt is pure Python; muGrid comes from PyPI wheels (pinned in
+        # pyproject.toml), and NuMPI, the reference of the optimizer tests,
+        # with the test extra. Test the oldest and newest supported Pythons,
+        # with and without MPI.
         python-version: [ '3.10', '3.14' ]
         mpi: [ 'no', 'yes' ]
 
@@ -48,10 +48,9 @@ jobs:
       - name: Install muTopOpt and dependencies
         run: |
           python3 -m pip install --upgrade pip
-          # muGrid (with FFT/FE operators + the CG solver) and NuMPI (the
-          # bound-constrained L-BFGS optimizer) install from PyPI wheels; the
-          # muGrid>=0.112.0 pin pulls the dtype-threaded, single-precision
-          # preconditioner.
+          # muGrid (FFT/FE operators, solvers and the optimizers on fields)
+          # installs from PyPI wheels; the test extra adds NuMPI, the
+          # reference of the optimizer tests.
           EXTRAS="test,scipy"
           if [ "${{ matrix.mpi }}" == "yes" ]; then
             # The muGrid wheels are built without MPI, and from 1.6.0 on
