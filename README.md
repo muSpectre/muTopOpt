@@ -51,7 +51,7 @@ from GitHub:
 
 ```bash
 pip install -e ".[test,scipy]"                                  # from a checkout
-pip install "muTopOpt @ git+https://github.com/muSpectre/muTopOpt@1.6.0"
+pip install "muTopOpt @ git+https://github.com/muSpectre/muTopOpt@1.7.0"
 ```
 
 ### GPU memory

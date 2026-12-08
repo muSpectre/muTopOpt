@@ -9,6 +9,14 @@ Change log for muTopOpt
 
 <!-- towncrier release notes start -->
 
+v1.7.0 (08Dec26)
+----------------
+
+- BUG: The optimizers return a copy of the design: the Helmholtz L-BFGS returned a view that its next run overwrote
+- API: NuMPI is no longer needed to run muTopOpt, only for its tests: the L-BFGS and the trust region are muGrid's
+- PERF: The L-BFGS and the trust region keep the design and their work vectors on the solver's device, as fields; the
+  L-BFGS no longer copies them to the host, which made a 48² run a third faster
+
 v1.6.2 (08Dec26)
 ----------------
 
