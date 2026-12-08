@@ -36,12 +36,13 @@ References:
 
 ## Install
 
-Requires `muGrid` (≥ 1.7.2, with FFT support), `NuMPI` (≥ 0.19.0),
-`muTimer` and `numpy`; these are installed as dependencies. MPI runs need
+Requires `muGrid` (≥ 1.7.2, with FFT support), `muTimer` and `numpy`;
+these are installed as dependencies. The optimizers are muGrid's, on fields
+(`muGrid.Optimize`). MPI runs need
 muGrid built with MPI, but not `mpi4py`: muGrid starts MPI itself
 (`muGrid.Communicator.world()`). Optional extras: `scipy` (for the serial
 `optimize_lbfgs`), `mpi4py` (only for tools that use it directly) and
-`pytest` (tests). For
+`test` (`pytest`, and `NuMPI` as the reference of the optimizer tests). For
 GPU support, `muGrid` must be compiled with CUDA or ROCm/HIP support and you
 additionally need `cupy`.
 

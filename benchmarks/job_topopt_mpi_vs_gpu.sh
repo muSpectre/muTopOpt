@@ -27,8 +27,7 @@
 # compilation, not only the optimization; no output file is written. The
 # job log records the muGrid build (printed by _env.sh and by simulate.py),
 # grid, iteration count, precision and the date. simulate.py's default
-# optimizer ('auto') is used, i.e. trust-region Newton-CG if the installed
-# NuMPI provides it, else L-BFGS.
+# optimizer ('auto') is used, i.e. trust-region Newton-CG.
 #
 # Note: `filtered_random` init is generated on the global grid and sliced per
 # rank, so all three runs start from the same density; their inner CG

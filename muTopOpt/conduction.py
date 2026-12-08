@@ -204,7 +204,7 @@ class HomogenizationConductivity:
         self.nb_grid_pts = tuple(int(n) for n in nb_grid_pts)
         self.material = material
         # A muGrid communicator whatever was passed (None, an mpi4py
-        # communicator): node_rank and the NuMPI protocol need one
+        # communicator): node_rank and the optimizers' reductions need one
         self.comm = muGrid.Communicator(comm)
 
         if domain_lengths is None:

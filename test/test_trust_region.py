@@ -1,10 +1,7 @@
 """
-Trust-region Newton-CG outer optimizer (NuMPI ``tr_newton_bounded`` wired to
-the second-order-adjoint Hessian-vector product).
-
-These tests are gated on the installed NuMPI providing ``tr_newton_bounded``:
-muTopOpt's CI installs NuMPI from PyPI, which may predate it. The Hessian
-itself is tested without NuMPI in ``test_hessian.py``.
+Trust-region Newton-CG outer optimizer (muGrid's ``tr_newton_bounded`` on
+fields, wired to the second-order-adjoint Hessian-vector product). The
+comparison with NuMPI's is in ``test_optimizers_follow_numpi.py``.
 """
 
 import numpy as np
@@ -25,16 +22,6 @@ from muTopOpt.optimize import (
     optimize_bounded_lbfgs,
     optimize_trust_region,
 )
-
-try:
-    from NuMPI.Optimization import tr_newton_bounded  # noqa: F401
-
-    HAS_TR = True
-except ImportError:
-    HAS_TR = False
-
-pytestmark = pytest.mark.skipif(
-    not HAS_TR, reason="NuMPI without tr_newton_bounded")
 
 
 def _build(comm, cg_tol, hessian):

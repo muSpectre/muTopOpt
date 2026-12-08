@@ -187,8 +187,7 @@ ELASTICITY = Section(
                 "exact second-order-adjoint Hessian-vector products; robust "
                 "against loose inner tolerances, at about two extra solves "
                 "per load case per Hessian product) or 'lbfgs' "
-                "(bound-constrained L-BFGS). null: 'trust_region' when the "
-                "installed NuMPI provides it, else 'lbfgs'.",
+                "(bound-constrained L-BFGS). null: 'trust_region'.",
                 nullable=True, choices=("trust_region", "lbfgs")),
             "max_iterations": Key("int", 200,
                                   "Maximum number of outer iterations.",
@@ -293,7 +292,7 @@ ELASTICITY = Section(
                 "string", "cpu",
                 "'cpu', or 'gpu' (also 'cuda'/'rocm') for the accelerator of "
                 "each rank; append ':N' to pin device N. The outer optimizer "
-                "always runs on the host."),
+                "runs there too."),
             "precision": Key(
                 "string", "double",
                 "Scalar precision of the fields and solves; the outer "

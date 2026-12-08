@@ -27,24 +27,26 @@ i.e. ``gtol`` is stated for the mesh-invariant volume-fraction derivative
 Drivers
 -------
 :func:`optimize_bounded_lbfgs`
-    NuMPI's MPI-distributed bound-constrained L-BFGS in the free subspace
-    (``l_bfgs_subspace``). The search direction ``d = -H g_free`` is zero on
-    the densities pinned at a bound and comes from the two-loop recursion
-    over the free entries of the last ``maxcor`` curvature pairs
-    ``(s, y) = (ρ_new - ρ, g_new - g)`` (raw gradients; a pair is used only if
-    its free part has ``sᵀy > 1e-12 ‖s‖ ‖y‖``). The step
+    muGrid's bound-constrained L-BFGS in the free subspace on fields
+    (``muGrid.Optimize.l_bfgs_subspace``). The search direction
+    ``d = -H g_free`` is zero on the densities pinned at a bound and comes
+    from the two-loop recursion over the free entries of the last
+    ``maxcor`` curvature pairs ``(s, y) = (ρ_new - ρ, g_new - g)`` (raw
+    gradients; a pair is used only if its free part has
+    ``sᵀy > 1e-12 ‖s‖ ‖y‖``). The step
     ``ρ_new = Π(ρ + α d)`` is found by halving ``α`` until the Armijo
     condition holds for the step actually taken, ``f(ρ_new) ≤ f(ρ) +
     c₁ gᵀ(ρ_new - ρ)``; once the change of ``f`` is at its round-off, the
     approximate Armijo condition of Hager & Zhang is used.
 :func:`optimize_trust_region`
-    NuMPI's MPI-distributed bound-constrained trust-region Newton-CG
-    (``tr_newton_bounded``), using exact Hessian-vector products ``H v`` from
-    the problem's second-order adjoint. Each iteration approximately
-    minimizes the model ``m(s) = g_freeᵀ s + ½ sᵀ H s`` subject to
-    ``‖s‖₂ ≤ Δ`` on the free subspace with Steihaug--Toint truncated CG
-    (stop on the CG residual tolerance, or step to the trust-region boundary
-    on negative curvature or when the CG iterate would leave it). The trial
+    muGrid's bound-constrained trust-region Newton-CG on fields
+    (``muGrid.Optimize.tr_newton_bounded``), using exact Hessian-vector
+    products ``H v`` from the problem's second-order adjoint. Each iteration
+    approximately minimizes the model ``m(s) = g_freeᵀ s + ½ sᵀ H s``
+    subject to ``‖s‖₂ ≤ Δ`` on the free subspace with Steihaug--Toint
+    truncated CG (stop on the CG residual tolerance, or step to the
+    trust-region boundary on negative curvature or when the CG iterate would
+    leave it). The trial
     point ``ρ_try = Π(ρ + s)`` is judged by the ratio of actual to predicted
     reduction,
 
@@ -54,10 +56,8 @@ Drivers
     ``r < 1/4`` and ``Δ ← min(2Δ, Δ_max)`` if ``r > 3/4`` and the step
     reached the boundary (unchanged otherwise).
 :func:`optimize_helmholtz_lbfgs`
-    muGrid's L-BFGS on fields (``muGrid.Optimize.l_bfgs_subspace``), the
-    algorithm of NuMPI's ``l_bfgs_subspace``, which the driver above
-    calls, with the initial inverse Hessian
-    ``γ P M P``: ``M = (I − c ℓ² Δ_h)⁻¹`` the Helmholtz smoother of
+    The L-BFGS of :func:`optimize_bounded_lbfgs` with the initial inverse
+    Hessian ``γ P M P``: ``M = (I − c ℓ² Δ_h)⁻¹`` the Helmholtz smoother of
     :func:`helmholtz_preconditioner`, ``P`` the projector onto the free
     densities. The smoother turns a voxel-wise gradient step into one that
     moves interfaces, which cut the number of evaluations by a factor 2 to 3
@@ -65,7 +65,7 @@ Drivers
     the solver's (on the GPU in a GPU run); the curvature pairs can be kept
     in host memory instead (``pair_store="host"``) when the device is full.
 :func:`optimize_lbfgs`
-    SciPy's serial L-BFGS-B, for single-process runs without NuMPI.
+    SciPy's serial L-BFGS-B, for single-process runs.
 
 Choice of optimizer: the trust-region method needs a problem with Hessian
 support (``StressTargetProblem(..., hessian=True)``) and costs two extra CG
@@ -74,14 +74,17 @@ compares against the computable ``pred`` and can require the objective
 evaluation error to stay below ``eta_f · pred``; an Armijo line search
 instead has to resolve decreases proportional to ``α``, which fall below the
 objective noise of truncated inner CG solves as ``α → 0``. ``simulate.py``
-therefore selects the trust region whenever the installed NuMPI provides it,
-and projected L-BFGS otherwise; ``simulate_conduction.py`` uses projected
-L-BFGS because :class:`~muTopOpt.conduction_problem.FluxTargetProblem` has
-no Hessian-vector product.
+therefore selects the trust region by default; ``simulate_conduction.py``
+uses projected L-BFGS because
+:class:`~muTopOpt.conduction_problem.FluxTargetProblem` has no
+Hessian-vector product.
 
-Both NuMPI drivers take ``x``/gradient/bounds as rank-local slices and the
-scalar objective as a global reduction -- the MPI contract of the problems'
-``objective_and_gradient``.
+The drivers on fields keep the design, the gradient and their work vectors
+as double-precision fields of the homogenization's collection: distributed
+like the solver's fields, on the GPU in a GPU run, allocated once. The
+problem's ``objective_and_gradient`` gets and returns rank-local arrays of the
+fields' module and the scalar objective as a global reduction; only scalars
+reach the host.
 """
 
 import numpy as np
@@ -94,7 +97,7 @@ def _gradient_scale(problem):
     volume-fraction derivative ``ĝ = (V/V_e) ∂f/∂ρ``, i.e. the derivative of
     the objective with respect to a density perturbation occupying a unit
     *fraction* of the cell -- to the raw per-variable gradient the inner
-    optimizer (NuMPI/SciPy) compares against.
+    optimizer (muGrid/SciPy) compares against.
 
     The objective matches *volume-averaged* stresses, so a single design
     variable's gradient entry is ``O(V_e/V) = O(1/N)``: an absolute per-pixel
@@ -425,9 +428,9 @@ def optimize_bounded_lbfgs(problem, rho0, comm=None, maxiter=200, gtol=2.5,
                            cg_forcing_c=1.0, cg_forcing_exp=1.0,
                            cg_stall_rel=1e-2, cg_stall_shrink=0.3,
                            ):
-    """Minimize ``problem`` from ``rho0`` with NuMPI's MPI-distributed,
-    box-constrained (projected) L-BFGS; see the module docstring for the
-    algorithm.
+    """Minimize ``problem`` from ``rho0`` with muGrid's box-constrained
+    L-BFGS on fields; see the module docstring for the algorithm. This is
+    :func:`optimize_helmholtz_lbfgs` without the smoother.
 
     Parameters
     ----------
@@ -446,12 +449,10 @@ def optimize_bounded_lbfgs(problem, rho0, comm=None, maxiter=200, gtol=2.5,
         designs start at ``||ĝ||_inf ~ O(100)``), so the same value means the
         same physical stationarity at every resolution. ``info['max_grad']``
         is reported in the same units.
-    comm : muGrid.Communicator, optional
-        The communicator over which the density is distributed (the *same*
-        decomposition as the muGrid fields, i.e. ``problem.h.comm``); NuMPI
-        reduces over it through its communicator protocol, so mpi4py is not
-        needed. An mpi4py communicator works too. ``None`` runs serially.
-        Density stays in ``bounds`` by projection.
+    comm : optional
+        Ignored, kept for compatibility: the optimizer reduces over the
+        homogenization's communicator ``problem.h.comm``, the decomposition
+        of the density. Density stays in ``bounds`` by projection.
     ftol : float, optional
         Stop when ``|f_new - f| < ftol · max(1, |f_new|, |f|)``; 0 (default)
         disables the test.
@@ -464,8 +465,9 @@ def optimize_bounded_lbfgs(problem, rho0, comm=None, maxiter=200, gtol=2.5,
         Number of stored L-BFGS curvature pairs (default 10).
     callback : callable, optional
         ``callback(it, rho, problem.last)`` after each accepted iterate, with
-        ``it`` the 1-based count of accepted iterates; returning ``True`` is
-        passed on to NuMPI's callback hook.
+        ``it`` the 1-based count of accepted iterates and ``rho`` in the
+        fields' array module (a cupy array on a GPU), a view of the iterate
+        that is valid during the call; returning ``True`` stops the run.
     cg_tol_start : float, optional
         Enable *adaptive* inner CG tolerance: the forward/adjoint solves start
         at this (coarse) relative tolerance and tighten as the outer projected
@@ -491,59 +493,55 @@ def optimize_bounded_lbfgs(problem, rho0, comm=None, maxiter=200, gtol=2.5,
     Returns
     -------
     rho_opt : np.ndarray
-        Final density, same shape as ``rho0``.
+        Final density on the host, same shape as ``rho0``.
     info : dict
-        ``success``, ``message``, ``nit`` (outer iterations), ``objective``,
+        ``success``, ``message``, ``nit`` (outer iterations), ``nfev``
+        (evaluations of the objective), ``objective``,
         ``max_grad`` (final ``‖g_free‖_∞`` in ``ĝ`` units), ``history`` (the
         objective of every accepted iterate) and ``cg_rtol_history`` (the
         :attr:`AdaptiveInnerTolerance.history` list, or ``None`` with a fixed
         tolerance).
     """
-    from NuMPI.Optimization import l_bfgs_subspace
+    return optimize_helmholtz_lbfgs(
+        problem, rho0, maxiter=maxiter, gtol=gtol, ftol=ftol, xtol=xtol,
+        bounds=bounds, maxcor=maxcor, callback=callback, precond=None,
+        cg_tol_start=cg_tol_start, cg_tol_min=cg_tol_min,
+        cg_forcing_c=cg_forcing_c, cg_forcing_exp=cg_forcing_exp,
+        cg_stall_rel=cg_stall_rel, cg_stall_shrink=cg_stall_shrink)
 
-    history = []
-    inner_tol = _make_inner_tolerance(
-        problem, cg_tol_start, cg_tol_min, cg_forcing_c, cg_forcing_exp,
-        cg_stall_rel, cg_stall_shrink, bounds)
 
-    # The local density grid is passed as-is: NuMPI's l_bfgs_subspace handles an
-    # n-D x0 (keeping its iterate/gradient/history flat internally) and returns
-    # the result in the same shape.
-    def fun(x):
-        return problem.objective_and_gradient(x)
+def _design_field(problem, rho0, name):
+    """The design ``rho0`` as a double-precision field of the
+    homogenization's collection, whatever the precision of the solver's
+    fields: the vectors of muGrid's minimisers."""
+    h = problem.h
+    design = h.fc.real_field(name, dtype=np.float64)
+    design.p[...] = h.xp.asarray(rho0, dtype=np.float64).reshape(
+        design.p.shape)
+    return design
 
-    def _cb(x):
-        # A new outer iterate has been accepted: retune the inner tolerance
-        # from the (just-evaluated) accepted point before the next iterate's
-        # line search, so that line search runs at a single, consistent
-        # accuracy.
-        if inner_tol is not None:
-            inner_tol.advance()
-        history.append(problem.last.get("objective"))
-        if callback is not None:
-            return callback(len(history), x, problem.last)
-        return False
 
-    # NuMPI compares the raw per-variable gradient; gtol/max_grad are in
-    # mesh-invariant ĝ units (see _gradient_scale).
-    gscale = _gradient_scale(problem)
-    res = l_bfgs_subspace(
-        fun, np.asarray(rho0, dtype=float), jac=None,
-        bounds_lo=bounds[0], bounds_hi=bounds[1],
-        gtol=gtol * gscale, ftol=ftol, xtol=xtol, maxiter=maxiter,
-        maxcor=maxcor, comm=comm, callback=_cb
-    )
-    info = {
-        "success": bool(res.success),
-        "message": res.message,
-        "nit": int(res.nit),
-        "objective": float(res.fun),
-        "max_grad": float(res.get("max_grad", np.nan)) / gscale,
-        "history": history,
-        "cg_rtol_history": (inner_tol.history if inner_tol is not None
-                            else None),
-    }
-    return np.asarray(res.x), info
+def _field_objective(problem):
+    """``fun(point, gradient) -> f`` of muGrid's minimisers for
+    ``problem.objective_and_gradient``. The problem gets and returns arrays
+    of the fields' module (cupy in a GPU run), so nothing but the objective
+    leaves the device."""
+    h = problem.h
+
+    def fun(point, gradient):
+        f, g = problem.objective_and_gradient(point.p.reshape(h.nb_pixels))
+        gradient.p[...] = h.xp.asarray(g, dtype=np.float64).reshape(
+            gradient.p.shape)
+        return f
+
+    return fun
+
+
+def _host_copy(problem, design, rho0):
+    """The design field as a host array of the shape of ``rho0``: a copy,
+    since the field is overwritten by the next run on the collection."""
+    return np.array(problem.h.to_host(design.p), dtype=float,
+                    copy=True).reshape(np.shape(rho0))
 
 
 def helmholtz_preconditioner(homogenization, length, c=4.0):
@@ -643,19 +641,18 @@ def optimize_helmholtz_lbfgs(problem, rho0, maxiter=200, gtol=2.5, ftol=0.0,
     """Minimize ``problem`` from ``rho0`` with muGrid's box-constrained
     L-BFGS on fields, preconditioned by a Helmholtz smoother.
 
-    The differences from :func:`optimize_bounded_lbfgs`:
+    The difference from :func:`optimize_bounded_lbfgs` is the
+    preconditioner: the initial inverse Hessian of the L-BFGS recursion is
+    ``γ P M P`` with the smoother ``M`` of :func:`helmholtz_preconditioner`
+    and ``P`` the projector onto the free densities, in place of ``γ I``. In
+    the 3D studies this cut the number of evaluations by a factor 2 to 3 at
+    the same or better designs.
 
-    * **Preconditioner.** The initial inverse Hessian of the L-BFGS
-      recursion is ``γ P M P`` with the smoother ``M`` of
-      :func:`helmholtz_preconditioner` and ``P`` the projector onto the free
-      densities, in place of ``γ I``. In the 3D studies this cut the number
-      of evaluations by a factor 2 to 3 at the same or better designs.
-    * **Where the vectors live.** The design, the gradient and the L-BFGS
-      memory are muGrid fields in the homogenization's collection: on the
-      GPU in a GPU run, distributed under MPI, allocated once. Nothing but
-      scalars is copied to the host per iteration. At 512³ per rank the
-      vector work of an iteration then takes a fraction of a second instead
-      of several seconds.
+    The design, the gradient and the L-BFGS memory are muGrid fields in the
+    homogenization's collection: on the GPU in a GPU run, distributed under
+    MPI, allocated once. Nothing but scalars is copied to the host per
+    iteration. At 512³ per rank the vector work of an iteration then takes
+    a fraction of a second instead of several seconds.
 
     Parameters
     ----------
@@ -729,21 +726,14 @@ def optimize_helmholtz_lbfgs(problem, rho0, maxiter=200, gtol=2.5, ftol=0.0,
                              " precond=None has none")
         smoother = first_step_scaled(smoother, h.comm, first_step)
 
-    # The optimizer's vectors are always double precision, whatever the
-    # precision of the solver's fields.
-    design = h.fc.real_field("to_lbfgs_design", dtype=np.float64)
-    design.p[...] = h.to_device(np.asarray(rho0, dtype=float))
-
-    def fun(point, gradient):
-        # the problem works on, and returns, arrays of the fields' module
-        f, g = problem.objective_and_gradient(
-            point.p.reshape(h.nb_pixels))
-        gradient.p[...] = g.reshape(gradient.p.shape)
-        return f
+    design = _design_field(problem, rho0, "to_lbfgs_design")
+    fun = _field_objective(problem)
 
     def _cb(iteration, state):
         # A new outer iterate has been accepted: retune the inner tolerance
-        # before the next line search (see optimize_bounded_lbfgs).
+        # from the (just-evaluated) accepted point before the next iterate's
+        # line search, so that line search runs at a single, consistent
+        # accuracy.
         if inner_tol is not None:
             inner_tol.advance()
         history.append(problem.last.get("objective"))
@@ -770,8 +760,7 @@ def optimize_helmholtz_lbfgs(problem, rho0, maxiter=200, gtol=2.5, ftol=0.0,
     }
     if first_step > 0 and smoother.sigma:
         info["first_step_sigma"] = smoother.sigma[0]
-    rho_opt = np.asarray(h.to_host(design.p)).reshape(np.shape(rho0))
-    return rho_opt, info
+    return _host_copy(problem, design, rho0), info
 
 
 #: Bounds and factor of the adaptive Hessian-solve tolerance (hessian_rtol)
@@ -806,8 +795,8 @@ def optimize_trust_region(problem, rho0, comm=None, maxiter=200, gtol=2.5,
                           eta=0.1, eta_f=0.25, cg_tol_start=None,
                           cg_tol_min=1e-10, hv_rtol=None, callback=None,
                           disp=False):
-    """Minimize ``problem`` from ``rho0`` with NuMPI's MPI-distributed,
-    bound-constrained **trust-region Newton-CG** (``tr_newton_bounded``); see
+    """Minimize ``problem`` from ``rho0`` with muGrid's bound-constrained
+    **trust-region Newton-CG** on fields (``tr_newton_bounded``); see
     the module docstring for the Steihaug--Toint subproblem solve, the ratio
     test and the radius update.
 
@@ -844,8 +833,8 @@ def optimize_trust_region(problem, rho0, comm=None, maxiter=200, gtol=2.5,
         Convergence tolerance on the box-projected gradient, in the same
         mesh-invariant units as :func:`optimize_bounded_lbfgs` (the
         volume-fraction derivative ``ĝ = (V/V_e) ∂f/∂ρ``; default 2.5).
-    comm : muGrid.Communicator, optional
-        Communicator of the domain decomposition (as for
+    comm : optional
+        Ignored, kept for compatibility (as for
         :func:`optimize_bounded_lbfgs`).
     bounds : tuple of float, optional
         Box ``(lo, hi)`` of the density (default ``(0.0, 1.0)``).
@@ -879,7 +868,7 @@ def optimize_trust_region(problem, rho0, comm=None, maxiter=200, gtol=2.5,
         ``callback(it, rho, problem.last)`` after each accepted iterate;
         ``rho`` is in the fields' array module (a cupy array on a GPU).
     disp : bool, optional
-        Let NuMPI print its per-iteration table (default False).
+        Print a line per accepted iterate on rank 0 (default False).
 
     Returns
     -------
@@ -887,24 +876,18 @@ def optimize_trust_region(problem, rho0, comm=None, maxiter=200, gtol=2.5,
         Final density on the host, same shape as ``rho0``.
     info : dict
         ``success``, ``message``, ``nit`` (iterations including rejected
-        steps), ``objective``, ``max_grad`` (in ``ĝ`` units), ``history``
+        steps), ``nfev``, ``objective``, ``max_grad`` (in ``ĝ`` units),
+        ``history``
         (objective of every accepted iterate), ``nb_hessp``,
         ``delta_history``/``rho_history`` (RMS radius and ratio ``r`` per
         iteration) and ``final_cg_rtol``.
 
     Raises
     ------
-    ImportError
-        If the installed NuMPI lacks ``tr_newton_bounded``.
     ValueError
         If ``problem`` was not built with Hessian support.
     """
-    try:
-        from NuMPI.Optimization import tr_newton_bounded
-    except ImportError as err:
-        raise ImportError(
-            "optimize_trust_region needs NuMPI with tr_newton_bounded "
-            "(NuMPI > 1.5.1 / current NuMPI main)") from err
+    from muGrid.Optimize import tr_newton_bounded
 
     if not getattr(problem, "hessian", False):
         raise ValueError(
@@ -934,19 +917,21 @@ def optimize_trust_region(problem, rho0, comm=None, maxiter=200, gtol=2.5,
     # outer iterate whose step they computed.
     hv_stats = {"cg": 0, "hessp": 0, "rtol": None}
 
-    def fun(x):
-        return problem.objective_and_gradient(x)
+    h = problem.h
+    design = _design_field(problem, rho0, "to_tr_design")
+    fun = _field_objective(problem)
 
-    def hessp(x, v, tol=None):
+    def hessp(point, v, out, tol=None):
         # The Hessian is evaluated around the cached linearization point;
         # re-prime it if the last evaluation was a rejected trial iterate.
-        problem.ensure_state(x)
+        problem.ensure_state(point.p.reshape(h.nb_pixels))
         rtol = hessian_rtol(tol) if hv_rtol is None else hv_rtol
-        hv = problem.hessian_vector_product(v, rtol=rtol)
+        hv = problem.hessian_vector_product(v.p.reshape(h.nb_pixels),
+                                            rtol=rtol)
+        out.p[...] = h.xp.asarray(hv, dtype=np.float64).reshape(out.p.shape)
         hv_stats["cg"] += int(sum(problem.last_hv_cg_iters))
         hv_stats["hessp"] += 1
         hv_stats["rtol"] = rtol
-        return hv
 
     def fun_error():
         # Computable first-order bound on the evaluation error of the
@@ -966,7 +951,11 @@ def optimize_trust_region(problem, rho0, comm=None, maxiter=200, gtol=2.5,
         controller.current = float(max(cg_tol_min,
                                        min(controller.current, rtol)))
 
-    def _cb(x):
+    # gtol and max_grad are in mesh-invariant ĝ units (see _gradient_scale);
+    # the minimiser compares the raw per-variable gradient.
+    gscale = _gradient_scale(problem)
+
+    def _cb(iteration, state):
         # Attribute the Hessian-vector-product work since the last accepted
         # iterate to this one, then reset the tally.
         problem.last["hv_cg_iters"] = hv_stats["cg"]
@@ -975,39 +964,39 @@ def optimize_trust_region(problem, rho0, comm=None, maxiter=200, gtol=2.5,
         hv_stats["cg"] = 0
         hv_stats["hessp"] = 0
         history.append(problem.last.get("objective"))
+        if disp and h.comm.rank == 0:
+            print(f"trust region {iteration:5d}  f {state['fun']:.10e}  "
+                  f"max|g| {state['max_grad'] / gscale:.3e}  "
+                  f"radius {state['delta']:.3e}  ratio {state['rho']:.3f}",
+                  flush=True)
         if callback is not None:
-            return callback(len(history), x, problem.last)
+            return callback(len(history), state["x"].p.reshape(h.nb_pixels),
+                            problem.last)
         return False
 
-    # NuMPI compares the raw per-variable gradient; gtol/max_grad are in
-    # mesh-invariant ĝ units (see _gradient_scale).
-    gscale = _gradient_scale(problem)
-    res = tr_newton_bounded(
-        # On the fields' device: the trust region runs in the array module
-        # of x0 (cupy on a GPU), so the design, gradient and Hessian
-        # products never leave the device; only scalars come to the host.
-        fun, problem.h.xp.asarray(np.asarray(rho0, dtype=float)), hessp,
-        jac=None,
-        bounds_lo=bounds[0], bounds_hi=bounds[1],
+    # The design, the gradient and the Hessian products are fields on the
+    # solver's device; only scalars come to the host.
+    result = tr_newton_bounded(
+        h.comm, h.fc, fun, design, hessp, lower=bounds[0], upper=bounds[1],
         gtol=gtol * gscale, maxiter=maxiter,
         delta0=delta0, delta_max=delta_max, eta=eta,
         fun_error=fun_error, request_accuracy=request_accuracy, eta_f=eta_f,
-        hessp_tol=hv_rtol is None,
-        comm=comm, callback=_cb, disp=disp,
+        hessp_tol=hv_rtol is None, callback=_cb,
     )
     info = {
-        "success": bool(res.success),
-        "message": res.message,
-        "nit": int(res.nit),
-        "objective": float(res.fun),
-        "max_grad": float(res.get("max_grad", np.nan)) / gscale,
+        "success": bool(result.success),
+        "message": result.message,
+        "nit": int(result.nit),
+        "nfev": int(result.nfev),
+        "objective": float(result.fun),
+        "max_grad": float(result.max_grad) / gscale,
         "history": history,
-        "nb_hessp": int(res.get("nb_hessp", 0)),
-        "delta_history": res.get("delta_history"),
-        "rho_history": res.get("rho_history"),
+        "nb_hessp": int(result.nb_hessp),
+        "delta_history": result.delta_history,
+        "rho_history": result.rho_history,
         "final_cg_rtol": controller.current,
     }
-    return problem.h.to_host(res.x), info
+    return _host_copy(problem, design, rho0), info
 
 
 def optimize_lbfgs(problem, rho0, maxiter=200, gtol=2.5, ftol=1e-9,

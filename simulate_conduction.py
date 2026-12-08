@@ -34,8 +34,8 @@ flux kappa* E_G:
 with a = ``--load-weight`` and f_reg the Modica-Mortola phase-field
 regularization with interface width ``--eta`` (default one grid spacing) and
 weight ``--reg-weight``. The gradient comes from the discrete adjoint (one
-extra solve per load case), and the outer optimizer is NuMPI's
-MPI-distributed projected L-BFGS with an adaptive inner CG tolerance (see
+extra solve per load case), and the outer optimizer is muGrid's
+projected L-BFGS on fields with an adaptive inner CG tolerance (see
 muTopOpt.optimize). The run starts from a filtered random field (``--init``)
 or from the last frame of a previous output file, Fourier-resampled if its
 grid differs from ``-n``.

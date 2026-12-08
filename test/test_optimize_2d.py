@@ -1,6 +1,6 @@
 """End-to-end smoke tests: a few L-BFGS iterations reduce the objective.
 
-Runs with NuMPI's bound-constrained, MPI-distributed L-BFGS, so the same test
+Runs with muGrid's bound-constrained L-BFGS on fields, so the same test
 exercises the serial and (under mpirun) the parallel optimizer.
 """
 
