@@ -9,6 +9,12 @@ Change log for muTopOpt
 
 <!-- towncrier release notes start -->
 
+v1.6.2 (08Dec26)
+----------------
+
+- BUG: The CG iteration counts of the residual-stopped solves (`last_cg_iters`, the `cg_iters` of an evaluation and the
+  logs) no longer count the call before the first iteration: every count was one too high
+
 v1.6.1 (07Dec26)
 ----------------
 
